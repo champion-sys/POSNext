@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-density="comfortable">
+<head>
+<meta http-equiv="Cache-Control" content="no-cache">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>شاشة العميل</title>
+<link rel="stylesheet" href="css/base.css?v=1798137461">
+<style>
+	body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 38%); block-size: 100vh; background: var(--wa-canvas); }
+	.cd-list { display: flex; flex-direction: column; min-block-size: 0; padding: 20px; gap: 12px; }
+	.cd-head { display: flex; align-items: center; justify-content: space-between; }
+	.cd-head b { font-size: 20px; }
+	.cd-head small { color: var(--wa-ink-3); }
+	.cd-rows { flex: 1; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-start; background: var(--wa-surface); border: 1px solid var(--wa-border); border-radius: 2px; }
+	.cd-more { padding: 8px 16px; color: var(--wa-ink-3); font-size: 15px; }
+	.cd-row:first-child { border-block-start: 0; }
+	.cd-row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 16px; border-block-start: 1px solid var(--wa-border); font-size: 18px; }
+	.cd-row:last-child { background: var(--wa-pri-s); animation: in 300ms var(--ease); }
+	@keyframes in { from { background: var(--wa-ok-s); } }
+	.cd-row .pic, .cd-row svg { inline-size: 56px; block-size: 56px; border: 1px solid var(--wa-border); border-radius: 2px; background: #fff; object-fit: contain; padding: 3px; }
+	.cd-row span { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.cd-row span small { display: block; font-weight: 400; font-size: 14px; color: var(--wa-ink-3); }
+	.cd-row b { font-family: var(--font-num); font-weight: 600; }
+	.cd-side { display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 32px; background: var(--wa-brand); color: var(--wa-on-brand); }
+	.cd-side small { color: var(--wa-on-brand-2); font-size: 20px; }
+	.cd-side .big { font-family: var(--font-num); font-size: clamp(56px, 7vw, 96px); font-weight: 600; line-height: 1; letter-spacing: -0.03em; }
+	.cd-side .sub { display: flex; justify-content: space-between; color: var(--wa-on-brand-2); font-size: 18px; border-block-start: 1px solid var(--wa-brand-line); padding-block-start: 12px; }
+	.cd-side .sub b { color: var(--wa-on-brand); font-family: var(--font-num); }
+	.cd-empty { display: grid; place-items: center; flex: 1; color: var(--wa-ink-3); font-size: 22px; text-align: center; }
+	.cd-thanks { color: var(--wa-brand-bright); font-weight: 700; font-size: 26px; }
+</style>
+</head>
+<body>
+<section class="cd-list"><div class="cd-head"><b id="store"></b><small id="no"></small></div><div class="cd-rows" id="rows"></div></section>
+<aside class="cd-side" id="side"></aside>
+<script>
+const fmt = (n) => Math.round(n).toLocaleString("en-US");
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+function draw() {
+	let d; try { d = JSON.parse(localStorage.getItem("pos.display") || "null"); } catch (e) { d = null; }
+	const rows = document.getElementById("rows"), side = document.getElementById("side");
+	if (!d) { rows.innerHTML = `<div class="cd-empty">أهلاً وسهلاً</div>`; side.innerHTML = `<small>الإجمالي</small><div class="big">0</div>`; return; }
+	document.getElementById("store").textContent = d.store;
+	document.getElementById("no").textContent = "فاتورة " + d.no;
+	const more = d.lines.length > 7 ? `<div class="cd-more">+ ${d.lines.length - 7} أصناف أخرى</div>` : "";
+	rows.innerHTML = d.lines.length ? more + d.lines.slice(-7).map((l) => `<div class="cd-row">${l.image ? `<img class="pic" src="${l.image}" alt="">` : `<span class="pic"></span>`}<span>${esc(l.name)}<small>${l.price ? fmt(l.price) + " × " : ""}${l.qty} ${esc(l.uom)}</small></span><b>${fmt(l.total)}</b></div>`).join("") : `<div class="cd-empty">أهلاً وسهلاً بك<br>${esc(d.store)}</div>`;
+	side.innerHTML = d.done
+		? `<span class="cd-thanks">شكراً لزيارتك</span>${d.outstanding ? `<small>على حسابك (آجل)</small><div class="big">${fmt(d.outstanding)}</div>` : `<small>الباقي لك</small><div class="big">${fmt(d.change)}</div>`}<div class="sub"><span>المدفوع</span><b>${fmt(d.paid)}</b></div><div class="sub"><span>الإجمالي</span><b>${fmt(d.total)}</b></div>`
+		: `<small>الإجمالي</small><div class="big">${fmt(d.total)}</div>${d.disc ? `<div class="sub"><span>وفّرت</span><b>${fmt(d.disc)}</b></div>` : ""}<div class="sub"><span>${esc(d.customer)}</span><b>${d.lines.length} صنف</b></div>`;
+}
+addEventListener("storage", (e) => { if (e.key === "pos.display") draw(); });
+draw();
+</script>
+</body>
+</html>
