@@ -7,12 +7,14 @@
 		state: {
 			online: true,
 			pending: 0, // فواتير بانتظار الإرسال
-			next_no: 125,
+			next_no: D.shift.invoices + 1, // تسلسل الفواتير داخل الوردية
 			screen: null,
 			density: "compact",
 		},
 		screens: {},
 		current: null,
+		// الجوال: واجهة تطبيق (تنقل سفلي وسلة منبثقة) — انظر mobile.js و mobile.css
+		mobile: matchMedia("(max-width: 600px)").matches,
 
 		ico(name, size = "sm") {
 			const g = window.ICONS[name];
@@ -43,7 +45,7 @@
 			setTimeout(() => t.remove(), action ? 5000 : 2600);
 		},
 		invoice_no() {
-			return `${D.terminal}-${String(POS.state.next_no++).padStart(6, "0")}`;
+			return window.POS_DOC_NO("INV", POS.state.next_no++);
 		},
 
 		/** تسجيل شاشة: {title, icon, hot, mount(el), unmount?(), onKey?(e) → true إذا استهلكت المفتاح} */
@@ -62,6 +64,14 @@
 			POS.current = s;
 			s.mount(el);
 			renderTabs();
+			document.documentElement.dataset.screen = key;
+			document.dispatchEvent(new CustomEvent("pos:screen", { detail: key }));
+		},
+		remount() {
+			const k = POS.state.screen;
+			if (!k) return;
+			POS.state.screen = null;
+			POS.go(k);
 		},
 
 		setOnline(v) {
@@ -85,9 +95,18 @@
 		setPrinter() {},
 		setDensity(d) {
 			POS.state.density = d;
-			document.documentElement.dataset.density = d;
+			document.documentElement.dataset.density = POS.mobile ? "comfortable" : d; // الجوال لمس دائماً
 			const b = document.getElementById("touchBtn");
 			b.setAttribute("aria-pressed", d === "comfortable");
+			document.dispatchEvent(new CustomEvent("pos:density"));
+		},
+		// الهوامش: dense = مضغوط (الافتراضي)، cozy = مريح. تُحفظ على هذا الجهاز
+		setSpacing(v, save) {
+			v = v === "cozy" ? "cozy" : "dense";
+			POS.state.spacing = v;
+			document.documentElement.dataset.spacing = v;
+			document.querySelectorAll('[data-sp], [data-seg="spacing"]').forEach((b) => b.setAttribute("aria-checked", (b.dataset.sp || b.dataset.v) === v));
+			if (save) { try { localStorage.setItem("pos.spacing", v); } catch (e) { /* */ } }
 			document.dispatchEvent(new CustomEvent("pos:density"));
 		},
 	});
@@ -114,13 +133,25 @@
 		if (mode === "syncing") {
 			cls = "is-sync"; icon = "sync"; label = "يرسل الفواتير…"; sub = "";
 		} else if (online) {
-			cls = "is-on"; icon = "wifi"; label = "متصل"; sub = failed ? `<span class="net__fail" data-fail role="link" title="افتح مركز المزامنة">${failed} فشل إرسالها</span>` : pending ? `${pending} تنتظر` : "كل شيء مُرسل";
+			cls = "is-on"; icon = "wifi"; label = "متصل"; sub = failed || pending ? "" : "كل شيء مُرسل";
 		} else {
-			cls = "is-off"; icon = "wifioff"; label = "بدون نت"; sub = pending ? `${pending} فاتورة محفوظة على الجهاز` : "البيع مستمر";
+			cls = "is-off"; icon = "wifioff"; label = "بدون نت"; sub = "البيع مستمر";
 		}
 		el.className = `net ${cls}`;
-		el.innerHTML = `${POS.ico(icon)}<span class="net__txt"><b>${label}</b><small>${sub}</small></span>`;
-		el.title = "بدّل حالة النت (للتجربة)";
+		el.innerHTML = `${POS.ico(icon)}<span class="net__txt"><b>${label}</b>${sub ? `<small>${sub}</small>` : ""}</span>`;
+		el.title = "حالة الاتصال بالسيرفر (اضغط للتجربة: قطع/وصل النت)";
+		el.setAttribute("aria-label", `حالة الاتصال: ${label}`);
+		// شارة هادئة بجانب الاتصال: ما لم يُرسل بعد — تفتح مركز المزامنة بلمسة
+		const q = document.getElementById("syncChip");
+		if (q) {
+			const n = failed || pending;
+			q.hidden = !n || mode === "syncing";
+			q.className = `net-q ${failed ? "is-dg" : "is-wn"}`;
+			const txt = failed ? `${failed} لم تُرسل` : `${pending} تنتظر`;
+			q.innerHTML = `${POS.ico(failed ? "warn" : "clock")}<span class="num">${txt}</span>`;
+			q.title = failed ? "فواتير فشل إرسالها — افتح مركز المزامنة لإعادة الإرسال" : "فواتير بانتظار الإرسال — افتح مركز المزامنة";
+			q.setAttribute("aria-label", q.title);
+		}
 	}
 
 	function buildShell() {
@@ -133,19 +164,25 @@
 			</div>
 			<nav class="tabs" id="tabs" aria-label="الشاشات"></nav>
 			<div class="top__end">
-				<button class="net" id="netBtn"></button>
+				<div class="top__grp">
+					<button class="net" id="netBtn" type="button"></button>
+					<button class="net-q" id="syncChip" type="button" hidden></button>
+				</div>
 				<span class="top__sep" aria-hidden="true"></span>
 				<div class="top__grp">
 					<span class="dev" id="devPrint" title="الطابعة">${POS.ico("print")}<span class="dev__l">الطابعة</span></span>
 					<span class="dev" title="الميزان">${POS.ico("scale")}<span class="dev__l">الميزان</span></span>
-					<button class="btn btn--ghost btn--sm btn--icon" id="dispBtn" title="افتح شاشة العميل">${POS.ico("monitor")}</button>
-					<button class="btn btn--ghost btn--sm" id="touchBtn" aria-pressed="false" title="وضع اللمس: أزرار أكبر">${POS.ico("hand")}<span>وضع اللمس</span></button>
-					<button class="btn btn--ghost btn--sm btn--icon" id="keysBtn" title="الاختصارات (?)">${POS.ico("keyboard")}</button>
+					<button class="btn btn--ghost btn--sm top__b" id="dispBtn" type="button" title="افتح شاشة العميل في نافذة ثانية" aria-label="شاشة العميل">${POS.ico("monitor")}<span class="top__l">شاشة العميل</span></button>
+					<span class="top__sp" id="spSeg" role="radiogroup" aria-label="الهوامش" title="الهوامش بين العناصر">
+						<button type="button" role="radio" data-sp="dense">مضغوط</button><button type="button" role="radio" data-sp="cozy">مريح</button>
+					</span>
+					<button class="btn btn--ghost btn--sm top__b" id="touchBtn" type="button" aria-pressed="false" title="وضع اللمس: أزرار أكبر للمس بالإصبع">${POS.ico("hand")}<span>وضع اللمس</span></button>
+					<button class="btn btn--ghost btn--sm top__b top__keys" id="keysBtn" type="button" title="اختصارات الكيبورد (?)" aria-label="اختصارات الكيبورد">${POS.ico("keyboard")}<span class="top__l">الاختصارات</span></button>
 				</div>
 				<span class="top__sep" aria-hidden="true"></span>
 				<div class="top__grp">
-					<span class="who" title="${c.name}"><span class="who__av">${c.initials}</span><span class="who__name">${c.name}</span></span>
-					<button class="btn btn--ghost btn--sm btn--icon" id="lockBtn" title="قفل الشاشة (Ctrl+L)">${POS.ico("lock")}</button>
+					<span class="who" title="الكاشير: ${c.name}"><span class="who__av">${c.initials}</span><span class="who__name">${c.name}</span></span>
+					<button class="btn btn--ghost btn--sm top__b" id="lockBtn" type="button" title="قفل الشاشة (Ctrl+L) — الفاتورة الحالية تبقى محفوظة" aria-label="قفل الشاشة">${POS.ico("lock")}<span class="top__l">قفل</span></button>
 				</div>
 			</div>
 		</header>
@@ -157,7 +194,7 @@
 				<span class="who__av lock__av">${c.initials}</span>
 				<b>${c.name}</b>
 				<small>الشاشة مقفلة — الفاتورة الحالية محفوظة</small>
-				<div class="field lock__pin">${POS.ico("lock")}<input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="الرمز السري" aria-label="الرمز السري"></div>
+				<div class="field lock__pin">${POS.ico("lock")}<input id="pin" type="password" inputmode="numeric" maxlength="4" placeholder="الرمز السري — 4 أرقام" aria-label="الرمز السري"></div>
 			</div>
 		</div>`;
 
@@ -167,12 +204,18 @@
 		});
 		document.getElementById("netBtn").addEventListener("click", (e) => {
 			// «فشل إرسالها» يفتح لوحة المزامنة في المعلّقة بدل تبديل النت
-			if (e.target.closest("[data-fail]")) { POS.go(POS.screens.sync ? "sync" : "held"); return; }
 			POS.setOnline(!POS.state.online);
 		});
+		document.getElementById("syncChip").addEventListener("click", () => POS.go(POS.screens.sync ? "sync" : "held"));
 		document.getElementById("touchBtn").addEventListener("click", () =>
 			POS.setDensity(POS.state.density === "compact" ? "comfortable" : "compact")
 		);
+		document.getElementById("spSeg").addEventListener("click", (e) => {
+			const b = e.target.closest("[data-sp]");
+			if (!b) return;
+			POS.setSpacing(b.dataset.sp, true);
+			if (POS.current && POS.current.focus) POS.current.focus();
+		});
 		document.getElementById("keysBtn").addEventListener("click", openKeys);
 		document.getElementById("dispBtn").addEventListener("click", () => window.open("customer.html", "pos-display", "width=1024,height=600"));
 		document.getElementById("lockBtn").addEventListener("click", lock);
@@ -254,6 +297,9 @@
 	document.addEventListener("DOMContentLoaded", () => {
 		setTimeout(() => renderStatus(), 0);
 		buildShell();
+		let sp = null;
+		try { sp = localStorage.getItem("pos.spacing"); } catch (e) { /* */ }
+		POS.setSpacing(sp);
 		POS.setDensity(new URLSearchParams(location.search).get("touch") ? "comfortable" : "compact");
 		const start = new URLSearchParams(location.search).get("s") || "sale";
 		POS.go(POS.screens[start] ? start : Object.keys(POS.screens)[0]);

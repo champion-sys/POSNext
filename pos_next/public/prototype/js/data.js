@@ -1,11 +1,18 @@
 // بيانات تجريبية — بقالة/سوبرماركت في صنعاء، المبالغ بالريال اليمني (السوق الشمالي، أسعار تقديرية 2026)
 // الأصناف والباركودات والصور حقيقية من Open Food Facts / Open Products Facts، وصور الخضار من Wikimedia Commons.
 // المصادر والتراخيص في img/CREDITS.md
+// رقم المستند بدون نت: INV-YYYY-DD-رقم الوردية-##### (السنة واليوم، ثم رقم POS Opening Shift بدون أصفار، ثم تسلسل داخل الوردية)
+// كل كاشير له ورديته، فلا يتكرر الرقم بين أجهزة الفرع. المرتجع بنفس الشكل ويبدأ بـ RET
+window.POS_DOC_NO = function (prefix, seq, shift, date) {
+	const d = date || new Date();
+	const n = shift || parseInt(String(window.POS_DATA.shift.name).split("-").pop(), 10);
+	return `${prefix}-${d.getFullYear()}-${String(d.getDate()).padStart(2, "0")}-${n}-${String(seq).padStart(5, "0")}`;
+};
 window.POS_DATA = {
 	store: "سوبرماركت الأمانة — فرع حدة",
 	terminal: "K1",
 	cashier: { name: "عبدالله الحمادي", initials: "عح" },
-	shift: { opened_at: "07:58", opening_cash: 20000, invoices: 47 },
+	shift: { name: "POSA-OS-26-0000012", opened_at: "07:58", opening_cash: 20000, invoices: 47 }, // name = POS Opening Shift
 	categories: [
 		{ key: "all", label: "الكل" },
 		{ key: "quick", label: "سريعة" },
@@ -132,7 +139,7 @@ window.POS_DATA = {
 	// credit_sources = رصيد دائن من مرتجعات أو دفعات مقدمة (get_available_credit)، points = نقاط برنامج الولاء
 	customers: [
 		{ id: "walkin", name: "عميل نقدي", phone: "", balance: 0 },
-		{ id: "C-0012", name: "عبدالرحمن أحمد الحداد", phone: "777 412 386", balance: 0, points: 340, credit_sources: [{ ref: "R-K1-0002", amount: 1500 }] },
+		{ id: "C-0012", name: "عبدالرحمن أحمد الحداد", phone: "777 412 386", balance: 0, points: 340, credit_sources: [{ ref: "RET-2026-24-11-00002", amount: 1500 }] },
 		{ id: "C-0031", name: "بقالة النور", phone: "733 908 112", balance: 48500, credit: true, credit_limit: 100000 },
 		{ id: "C-0047", name: "فاطمة محمد العنسي", phone: "711 265 940", balance: 0, points: 1210 },
 	],
@@ -150,8 +157,8 @@ window.POS_DATA = {
 		{ id: "H-08", at: "11:05", customer: "بقالة النور", lines: 12, total: 41200, note: "" },
 	],
 	pending_sync: [
-		{ id: "K1-000121", at: "09:14", total: 3400, state: "sent" },
-		{ id: "K1-000122", at: "09:20", total: 12500, state: "sent" },
+		{ id: window.POS_DOC_NO("INV", 44, 12), at: "09:14", total: 3400, state: "sent" },
+		{ id: window.POS_DOC_NO("INV", 45, 12), at: "09:20", total: 12500, state: "sent" },
 	],
 	denominations: [1000, 500, 250, 200, 100, 50],
 	shift_totals: {
@@ -160,4 +167,6 @@ window.POS_DATA = {
 	},
 };
 // cache-bust: رقم إصدار للصور حتى يتحدث المتصفح
-window.POS_DATA.items.forEach((i) => { if (i.image && !i.image.includes("?")) i.image += "?v=1798137461"; });
+window.POS_DATA.items.forEach((i) => { if (i.image && !i.image.includes("?")) i.image += "?v=1798281490"; });
+// «1 لتر» و«900 غ» لا تنقسم على سطرين: مسافة غير قابلة للكسر بين الرقم ووحدته (البحث يوحّد المسافات)
+window.POS_DATA.items.forEach((i) => { i.name = i.name.replace(/(\d[\d.]*) (?=(?:لتر|مل|غ|كغ|كيس|قطع|حبة|حبات)(?:\s|$))/g, "$1\u00a0"); });

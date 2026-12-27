@@ -47,13 +47,13 @@
 	const get = POS.settings.get;
 	// كل صف يعرض اسم الحقل الحقيقي حتى يطابقه المشرف في ERPNext
 	const fn = (k) => `<code class="st-fn" dir="ltr">${k}</code>`;
-	const chk = (k, label, hint) => `<div class="st-row"><div class="st-row__t"><b>${label}</b><small>${hint ? hint + " · " : ""}${fn(k)}</small></div>
+	const chk = (k, label, hint) => `<div class="st-row"><div class="st-row__t"><b>${label}</b>${hint ? `<small>${hint}</small>` : ""}${fn(k)}</div>
 		<button class="st-sw" role="switch" aria-checked="${!!get(k)}" data-sw="${k}"><i></i></button></div>`;
-	const num = (k, label, hint, unit) => `<div class="st-row"><div class="st-row__t"><b>${label}</b><small>${hint ? hint + " · " : ""}${fn(k)}</small></div>
+	const num = (k, label, hint, unit) => `<div class="st-row"><div class="st-row__t"><b>${label}</b>${hint ? `<small>${hint}</small>` : ""}${fn(k)}</div>
 		<label class="st-in"><input class="num" inputmode="numeric" data-num="${k}" value="${get(k)}">${unit ? `<span>${unit}</span>` : ""}</label></div>`;
-	const seg = (k, label, opts, hint) => `<div class="st-row"><div class="st-row__t"><b>${label}</b><small>${hint ? hint + " · " : ""}${fn(k)}</small></div>
+	const seg = (k, label, opts, hint) => `<div class="st-row"><div class="st-row__t"><b>${label}</b>${hint ? `<small>${hint}</small>` : ""}${fn(k)}</div>
 		<div class="st-seg" role="radiogroup">${opts.map(([v, t]) => `<button role="radio" aria-checked="${String(get(k)) === String(v)}" data-seg="${k}" data-v="${v}">${t}</button>`).join("")}</div></div>`;
-	const ro = (k, label, val) => `<div class="st-row"><div class="st-row__t"><b>${label}</b><small>${fn(k)}</small></div><span class="st-ro">${val}</span></div>`;
+	const ro = (k, label, val) => `<div class="st-row"><div class="st-row__t"><b>${label}</b>${fn(k)}</div><span class="st-ro">${val}</span></div>`;
 
 	const SECTIONS = [
 		{ key: "profile", title: "ملف نقطة البيع", icon: "store", src: "POS Profile", body: () => `
@@ -62,7 +62,7 @@
 			${ro("warehouse", "المخزن", esc(get("warehouse")))}
 			${ro("selling_price_list", "قائمة الأسعار", esc(get("selling_price_list")))}
 			${ro("currency", "العملة", esc(get("currency")))}
-			<div class="st-row st-row--col"><div class="st-row__t"><b>طرق الدفع</b><small>${fn("payments")} · بالترتيب الذي تظهر به في شاشة الدفع</small></div>
+			<div class="st-row st-row--top"><div class="st-row__t"><b>طرق الدفع</b><small>بالترتيب الذي تظهر به في شاشة الدفع</small>${fn("payments")}</div>
 				<ol class="st-order">${get("payments").map((p, i) => `<li><span class="num">${i + 1}</span><b>${esc(p.mode_of_payment)}</b><span class="st-tag">${p.type === "Cash" ? "نقد" : "بنك"}</span>${p.default ? `<span class="st-tag st-tag--pri">افتراضي</span>` : "<span></span>"}</li>`).join("")}</ol></div>
 			${ro("print_receipt_on_order_complete", "طباعة الإيصال عند إتمام البيع", get("print_receipt_on_order_complete") ? "نعم" : "لا")}
 			${ro("disable_rounded_total", "تعطيل تقريب الإجمالي", get("disable_rounded_total") ? "نعم" : "لا")}
@@ -89,17 +89,19 @@
 			${chk("display_discount_percentage", "إظهار نسبة الخصم")}
 			${chk("display_discount_amount", "إظهار مبلغ الخصم")}
 			${chk("hide_expected_amount", "إخفاء المبلغ المتوقع عند الإغلاق", "العد الأعمى")}
-			<div class="st-row"><div class="st-row__t"><b>حجم الواجهة</b><small>على هذا الجهاز فقط</small></div>
-			<div class="st-seg" role="radiogroup">${[["compact", "مضغوط"], ["comfortable", "لمس"]].map(([v, t]) => `<button role="radio" aria-checked="${(POS.state.density || get("density")) === v}" data-seg="density" data-v="${v}">${t}</button>`).join("")}</div></div>` },
+			<div class="st-row st-row--size"><div class="st-row__t"><b>حجم الواجهة</b><small>على هذا الجهاز فقط</small></div>
+			<div class="st-seg" role="radiogroup">${[["compact", "عادي"], ["comfortable", "لمس"]].map(([v, t]) => `<button role="radio" aria-checked="${(POS.state.density || get("density")) === v}" data-seg="density" data-v="${v}">${t}</button>`).join("")}</div></div>
+			<div class="st-row"><div class="st-row__t"><b>الهوامش</b><small>على هذا الجهاز فقط</small></div>
+			<div class="st-seg" role="radiogroup">${[["dense", "مضغوط"], ["cozy", "مريح"]].map(([v, t]) => `<button role="radio" aria-checked="${POS.state.spacing === v}" data-seg="spacing" data-v="${v}">${t}</button>`).join("")}</div></div>` },
 		{ key: "print", title: "الطباعة", icon: "print", src: "POS Settings", body: () => `
 			${chk("silent_print", "طباعة صامتة", "بدون نافذة الطباعة")}
 			${chk("allow_print_last_invoice", "إعادة طباعة آخر فاتورة")}
 			${chk("allow_print_draft_invoices", "طباعة المسودات")}
 			<div class="st-actions"><button class="btn btn--sm" data-act="testPrint">${ico("print")}طباعة تجريبية</button></div>` },
 		{ key: "barcode", title: "الباركود", icon: "scan", src: "POS Settings", body: () => `
-			<div class="st-row st-row--col"><div class="st-row__t"><b>قواعد الباركود</b><small>${fn("barcode_rules")} · باركود الميزان يُقرأ بتطبيق barcode_resolver: X رمز الصنف، W الوزن أو السعر، C رقم التحقق</small></div>
-				<ol class="st-order st-rules">${get("barcode_rules").map((r, i) => `<li class="${r.disable ? "is-off" : ""}"><span class="num">${i + 1}</span><input class="num" dir="ltr" data-rule="${i}" value="${esc(r.barcode_rule)}" aria-label="القاعدة"><button class="st-sw" role="switch" aria-checked="${!r.disable}" data-ruleon="${i}"><i></i></button><button class="btn btn--ghost btn--icon btn--sm" data-ruledel="${i}" aria-label="حذف">${ico("trash")}</button></li>`).join("")}</ol>
-				<div><button class="btn btn--sm" data-act="addRule">${ico("plus")}أضف قاعدة</button></div></div>
+			<div class="st-row st-row--top"><div class="st-row__t"><b>قواعد الباركود</b><small>باركود الميزان يُقرأ بتطبيق barcode_resolver: X رمز الصنف، W الوزن أو السعر، C رقم التحقق</small>${fn("barcode_rules")}</div>
+				<div class="st-list"><ol class="st-order st-rules">${get("barcode_rules").map((r, i) => `<li class="${r.disable ? "is-off" : ""}"><span class="num">${i + 1}</span><input class="num" dir="ltr" data-rule="${i}" value="${esc(r.barcode_rule)}" aria-label="القاعدة"><button class="st-sw" role="switch" aria-checked="${!r.disable}" data-ruleon="${i}"><i></i></button><button class="btn btn--ghost btn--icon btn--sm" data-ruledel="${i}" aria-label="حذف">${ico("trash")}</button></li>`).join("")}</ol>
+				<button class="btn btn--sm" data-act="addRule">${ico("plus")}أضف قاعدة</button></div></div>
 			${seg("scale_barcode_mode", "الملصق يحمل", [["weighted", "الوزن (Weighted)"], ["priced", "السعر (Priced)"]], "barcode_type في barcode_resolver")}` },
 		{ key: "session", title: "الجلسة وبدون نت", icon: "lock", src: "POS Settings", body: () => `
 			${chk("enable_session_lock", "قفل الجلسة عند الخمول")}
@@ -132,7 +134,7 @@
 				<p class="st-role">${ico("shield", "xs")}متاحة لدور «${esc(role)}»</p>
 			</nav>
 			<section class="st-body panel">
-				<header class="st-body__h"><span class="st-body__ic">${ico(s.icon, "md")}</span><div class="st-body__tt"><h2>${s.title}</h2><small class="st-src" dir="ltr">${s.src}</small></div><span class="st-saved" id="stSaved">${s.src === "POS Profile" ? "للقراءة فقط" : ico("tick", "xs") + "تُحفظ تلقائياً"}</span></header>
+				<header class="st-body__h"><span class="st-body__ic">${ico(s.icon, "md")}</span><div class="st-body__tt"><h2>${s.title}</h2><small class="st-src" dir="ltr">${s.src}</small></div>${s.src === "POS Profile" ? `<span class="st-saved st-saved--ro" id="stSaved">${ico("lock", "xs")}للقراءة فقط</span>` : `<span class="st-saved" id="stSaved">${ico("tick", "xs")}تُحفظ تلقائياً</span>`}</header>
 				<div class="st-form">${s.body()}</div>
 			</section>
 		</div>`;
@@ -147,6 +149,7 @@
 		if (t.dataset.sw) { const k = t.dataset.sw, v = get(k) ? 0 : 1; POS.settings.set(k, v); t.setAttribute("aria-checked", !!v); saved(); return; }
 		if (t.dataset.seg) {
 			const k = t.dataset.seg, v = t.dataset.v;
+			if (k === "spacing") { POS.setSpacing(v, true); saved(); return; }
 			POS.settings.set(k, v);
 			t.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", b === t));
 			if (k === "density") POS.setDensity(v);

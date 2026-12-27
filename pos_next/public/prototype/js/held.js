@@ -184,17 +184,18 @@
 		if (!h) return;
 		const dlg = el.querySelector("#heldDel");
 		dlg.innerHTML = `
-			<div class="dlg__head"><h2 class="dlg__title">حذف المسودة ${POS.esc(h.id)}؟</h2></div>
+			<div class="dlg__head"><h2 class="dlg__title">حذف المسودة <span class="num">${POS.esc(h.id)}</span>؟</h2><button class="btn btn--ghost btn--icon" data-x aria-label="إغلاق">${POS.ico("x")}</button></div>
 			<div class="dlg__body held-dlg__body">
 				<p>تحتوي على ${lineWord(h.lines)} بمبلغ <b class="num">${POS.fmt(h.total)}</b> ريال للعميل ${POS.esc(h.customer || "عميل نقدي")}. لا يمكن استرجاعها بعد الحذف.</p>
 			</div>
 			<div class="dlg__foot">
-				<button class="btn" data-no><span>تراجع</span>${POS.kbd("Esc")}</button>
+				<button class="btn" data-no><span>رجوع</span>${POS.kbd("Esc")}</button>
 				<button class="btn btn--danger" data-yes>${POS.ico("trash")}<span>نعم، احذفها</span>${POS.kbd("Enter")}</button>
 			</div>`;
 		dlg.dataset.id = id;
 		dlg.querySelector("[data-yes]").onclick = () => confirmDelete();
 		dlg.querySelector("[data-no]").onclick = () => closeDlg();
+		dlg.querySelector("[data-x]").onclick = () => closeDlg();
 		dlg.showModal();
 		dlg.querySelector("[data-yes]").focus();
 	}

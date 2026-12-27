@@ -85,7 +85,7 @@
 		return { cls: "dg", word: `عجز ${fmt(-d)}`, text: "في الدرج أقل من المتوقع" };
 	}
 	function diffCell(d) {
-		if (!shown()) return `<span class="shift-mt__lock">—</span>`;
+		if (!shown()) return `<span class="shift-mt__blind">—</span>`;
 		const c = d === 0 ? "ok" : d > 0 ? "nf" : "dg";
 		return `<span class="shift-mt__d is-${c}">${d === 0 ? "مطابق" : sg(d)}</span>`;
 	}
@@ -131,31 +131,31 @@
 			</section>
 
 			<aside class="shift-side">
-				<section class="panel shift-modes" aria-labelledby="mtTitle">
+				<section class="panel shift-modes shift-close" aria-labelledby="mtTitle">
 					${head("table", "إغلاق الوردية حسب طريقة الدفع", `من <span class="num">${openedAt}</span> · ${esc(D.cashier.name)}`, "mtTitle")}
-					<div class="shift-mt" role="table" aria-label="طرق الدفع">
-						<div class="shift-mt__r shift-mt__h" role="row"><span role="columnheader">الطريقة</span><span role="columnheader">الافتتاح</span><span role="columnheader">المتوقع</span><span role="columnheader">المعدود</span><span role="columnheader">الفرق</span></div>
-						${modes()
-							.map((m) => `<div class="shift-mt__r" role="row" data-m="${esc(m)}">
-							<span class="shift-mt__m" role="cell">${POS.ico(icoOf(m), "xs")}<b>${esc(m)}</b></span>
-							<span class="num" role="cell">${fmt(openAmt(m))}</span>
-							<span class="num" role="cell" data-exp></span>
-							<span role="cell" data-cl>${m === cashName() ? `<b class="num shift-mt__cash" data-cash></b><small>من العدّ</small>` : moneyIn("data-close", m, closeIn[m])}</span>
-							<span class="num" role="cell" data-df></span>
-						</div>`)
-							.join("")}
-						<div class="shift-mt__r shift-mt__t" role="row"><span role="cell">الإجمالي</span><span class="num" role="cell">${fmt(total(openAmt))}</span><span class="num" role="cell" data-texp></span><span class="num" role="cell" data-tcl></span><span class="num" role="cell" data-tdf></span></div>
+					<div class="shift-side__body">
+						<div class="shift-mt" role="table" aria-label="طرق الدفع">
+							<div class="shift-mt__r shift-mt__h" role="row"><span role="columnheader">الطريقة</span><span role="columnheader">الافتتاح</span><span role="columnheader" class="shift-mt__eh">المتوقع<span class="shift-mt__lock" title="يظهر بعد «انتهيت من العد»">${POS.ico("lock", "xs")}</span></span><span role="columnheader">المعدود</span><span role="columnheader">الفرق</span></div>
+							${modes()
+								.map((m) => `<div class="shift-mt__r" role="row" data-m="${esc(m)}">
+								<span class="shift-mt__m" role="cell">${POS.ico(icoOf(m), "xs")}<b>${esc(m)}</b></span>
+								<span class="num" role="cell">${fmt(openAmt(m))}</span>
+								<span class="num" role="cell" data-exp></span>
+								<span role="cell" data-cl>${m === cashName() ? `<span class="shift-mt__box"><small>من العدّ</small><b class="num shift-mt__cash" data-cash></b></span>` : moneyIn("data-close", m, closeIn[m])}</span>
+								<span class="num" role="cell" data-df></span>
+							</div>`)
+								.join("")}
+							<div class="shift-mt__r shift-mt__t" role="row"><span role="cell">الإجمالي</span><span class="num" role="cell">${fmt(total(openAmt))}</span><span class="num" role="cell" data-texp></span><span class="num" role="cell" data-tcl></span><span class="num" role="cell" data-tdf></span></div>
+						</div>
+						<div class="shift-reason" id="reasonBox" hidden>
+							<label for="shiftReason">سبب الفرق <span class="shift-req">مطلوب</span></label>
+							<div class="field"><input id="shiftReason" type="text" placeholder="مثلاً: باقٍ زائد لعميل" value="${esc(reason)}" autocomplete="off"></div>
+						</div>
+						<h3 class="shift-sec">قبل الإغلاق</h3>
+						<ul class="shift-checks" id="shiftChecks" aria-label="قبل الإغلاق"></ul>
 					</div>
-					<div class="shift-reason" id="reasonBox" hidden>
-						<label for="shiftReason">سبب الفرق <span class="shift-req">مطلوب</span></label>
-						<div class="field"><input id="shiftReason" type="text" placeholder="مثلاً: باقٍ زائد لعميل" value="${esc(reason)}" autocomplete="off"></div>
-					</div>
-				</section>
-
-				<section class="panel shift-close" aria-label="قبل الإغلاق">
-					<ul class="shift-checks" id="shiftChecks"></ul>
 					<div class="shift-acts">
-						<button class="btn" id="sumBtn">${POS.ico("doc")}<span>ملخص الوردية</span>${POS.kbd("Alt+X")}</button>
+						<button class="btn btn--lg" id="sumBtn">${POS.ico("doc")}<span>ملخص الوردية</span>${POS.kbd("Alt+X")}</button>
 						<button class="btn btn--pri btn--lg shift-acts__main" id="zBtn">${POS.ico("lock")}<span class="shift-z-lbl">إغلاق الوردية</span>${POS.kbd("Alt+Z", "kbd--on-dark")}</button>
 					</div>
 				</section>
@@ -172,29 +172,29 @@
 		<div class="shift shift--open">
 			<section class="panel shift-count" aria-labelledby="opTitle">
 				${head("cash", "رصيد الافتتاح — النقد", "اكتب عدد كل فئة تضعها في الدرج قبل أول فاتورة.", "opTitle",
-					`<button class="btn btn--sm" id="lastBtn">${POS.ico("check")}<span>نفس رصيد آخر إغلاق (<span class="num">${fmt(lastCash())}</span>)</span>${POS.kbd("Alt+S")}</button>`)}
+					`<button class="btn" id="lastBtn">${POS.ico("check")}<span>نفس رصيد آخر إغلاق (<span class="num">${fmt(lastCash())}</span>)</span>${POS.kbd("Alt+S")}</button>`)}
 				${rowsHTML(openCounts)}
 				<div class="shift-total" id="shiftTotal"></div>
 			</section>
 
 			<aside class="shift-side">
-				<section class="panel shift-modes" aria-labelledby="newTitle">
+				<section class="panel shift-modes shift-close" aria-labelledby="newTitle">
 					${head("clock", "وردية جديدة", `صندوق ${esc(D.terminal)} · ${esc(D.cashier.name)} · ${date} · <span class="num" id="opNow">${now()}</span>`, "newTitle")}
-					<div class="shift-mt shift-mt--open" role="table" aria-label="رصيد الافتتاح حسب طريقة الدفع">
-						<div class="shift-mt__r shift-mt__h" role="row"><span role="columnheader">الطريقة</span><span role="columnheader">رصيد الافتتاح</span></div>
-						${modes()
-							.map((m) => `<div class="shift-mt__r" role="row" data-m="${esc(m)}">
-							<span class="shift-mt__m" role="cell">${POS.ico(icoOf(m), "xs")}<b>${esc(m)}</b></span>
-							<span role="cell">${m === cashName() ? `<b class="num shift-mt__cash" data-ocash></b><small>من العدّ</small>` : moneyIn("data-open", m, openIn[m])}</span>
-						</div>`)
-							.join("")}
-						<div class="shift-mt__r shift-mt__t" role="row"><span role="cell">الإجمالي</span><span class="num" role="cell" data-otot></span></div>
+					<div class="shift-side__body">
+						<div class="shift-mt shift-mt--open" role="table" aria-label="رصيد الافتتاح حسب طريقة الدفع">
+							<div class="shift-mt__r shift-mt__h" role="row"><span role="columnheader">الطريقة</span><span role="columnheader">رصيد الافتتاح</span></div>
+							${modes()
+								.map((m) => `<div class="shift-mt__r" role="row" data-m="${esc(m)}">
+								<span class="shift-mt__m" role="cell">${POS.ico(icoOf(m), "xs")}<b>${esc(m)}</b></span>
+								<span role="cell" data-cl>${m === cashName() ? `<span class="shift-mt__box"><small>من العدّ</small><b class="num shift-mt__cash" data-ocash></b></span>` : moneyIn("data-open", m, openIn[m])}</span>
+							</div>`)
+								.join("")}
+							<div class="shift-mt__r shift-mt__t" role="row"><span role="cell">الإجمالي</span><span class="num" role="cell" data-otot></span></div>
+						</div>
+						${lastClose ? `<p class="shift-last">${POS.ico("clock", "xs")}<span>آخر إغلاق <span class="num">${esc(lastClose.at)}</span>${lastClose.unsent ? ` · لم تُرسل ${invWord(lastClose.unsent)} بعد` : ""}</span></p>` : ""}
+						<h3 class="shift-sec" id="stTitle">قبل البدء</h3>
+						<ul class="shift-checks" id="shiftChecks" aria-labelledby="stTitle"></ul>
 					</div>
-					${lastClose ? `<p class="shift-last">${POS.ico("clock", "xs")}<span>آخر إغلاق <span class="num">${esc(lastClose.at)}</span>${lastClose.unsent ? ` · لم تُرسل ${invWord(lastClose.unsent)} بعد` : ""}</span></p>` : ""}
-				</section>
-				<section class="panel shift-close" aria-labelledby="stTitle">
-					<div class="panel__head"><h2 class="panel__title" id="stTitle">قبل البدء</h2></div>
-					<ul class="shift-checks" id="shiftChecks"></ul>
 					<div class="shift-acts shift-acts--one">
 						<button class="btn btn--pri btn--lg shift-acts__main" id="startBtn">${POS.ico("check")}<span>ابدأ الوردية</span>${POS.kbd("Ctrl+Enter", "kbd--on-dark")}</button>
 					</div>
@@ -268,6 +268,10 @@
 		Object.keys(closeIn).forEach((k) => delete closeIn[k]);
 		before = new Set(Array.isArray(st.debt_payments) ? st.debt_payments : []);
 		if (POS.invoiceStore) POS.invoiceStore.newShift();
+		// وردية جديدة = POS Opening Shift جديد: يتغير رقمها ويبدأ تسلسل الفواتير من 00001
+		D.shift.name = D.shift.name.replace(/\d+$/, (n) => String(+n + 1).padStart(n.length, "0"));
+		st.next_no = 1;
+		if (st.cart) { st.cart.no = POS.invoice_no(); try { localStorage.setItem("pos.cart", JSON.stringify(st.cart)); } catch (e) { /* */ } }
 		mode = "close";
 		st.shift_open = true;
 		try { localStorage.removeItem(LS_KEY); } catch (e) { /* */ }
@@ -291,12 +295,13 @@
 		modes().forEach((m) => {
 			const r = el.querySelector(`.shift-mt__r[data-m="${CSS.escape(m)}"]`);
 			if (!r) return;
-			r.querySelector("[data-exp]").innerHTML = show ? fmt(expected(m)) : `<span class="shift-mt__lock">${POS.ico("lock", "xs")}</span>`;
+			r.querySelector("[data-exp]").innerHTML = show ? fmt(expected(m)) : `<span class="shift-mt__blind" aria-label="مخفي حتى انتهاء العد">•••</span>`;
 			r.querySelector("[data-df]").innerHTML = diffCell(diff(m));
 			const c = r.querySelector("[data-cash]");
 			if (c) c.textContent = fmt(closing(m));
 		});
-		el.querySelector("[data-texp]").innerHTML = show ? fmt(total(expected)) : `<span class="shift-mt__lock">${POS.ico("lock", "xs")}</span>`;
+		el.querySelector("[data-texp]").innerHTML = show ? fmt(total(expected)) : `<span class="shift-mt__blind" aria-label="مخفي حتى انتهاء العد">•••</span>`;
+		el.querySelector(".shift-mt").classList.toggle("is-blind", !show);
 		el.querySelector("[data-tcl]").textContent = fmt(total(closing));
 		el.querySelector("[data-tdf]").innerHTML = diffCell(total(diff));
 		el.querySelector("#reasonBox").hidden = !(show && anyDiff());
@@ -520,17 +525,18 @@
 		const dlg = el.querySelector("#zDlg");
 		dlg.dataset.step = "done";
 		dlg.innerHTML = `
-			<div class="dlg__head"><h2 class="dlg__title">أُغلقت الوردية</h2></div>
+			<div class="dlg__head"><h2 class="dlg__title">أُغلقت الوردية</h2><button class="btn btn--ghost btn--icon" data-x aria-label="لاحقاً">${POS.ico("x")}</button></div>
 			<div class="dlg__body shift-donez">
 				<span class="shift-donez__tags"><span class="badge badge--ok">${POS.ico("tick", "xs")}أُغلقت الوردية الساعة <span class="num">${lastClose.at}</span></span>${p ? `<span class="badge badge--wn">${POS.ico("clock", "xs")}${unsentLine(p)}</span>` : ""}</span>
-				<p>سلّم النقد المعدود <b class="num">${fmt(cl[cashName()] || 0)}</b> ريال للمسؤول. للبيع من جديد افتح وردية واكتب رصيد الافتتاح.</p>
+				<div class="shift-hand"><span>سلّم النقد المعدود للمسؤول</span><span><b class="num">${fmt(cl[cashName()] || 0)}</b><small>ريال</small></span></div>
+				<p>للبيع من جديد افتح وردية واكتب رصيد الافتتاح.</p>
 			</div>
 			<div class="dlg__foot">
 				<button class="btn" data-x><span>لاحقاً</span>${POS.kbd("Esc")}</button>
 				<button class="btn btn--pri" data-new>${POS.ico("plus")}<span>افتح وردية جديدة</span>${POS.kbd("Enter", "kbd--on-dark")}</button>
 			</div>`;
 		dlg.querySelector("[data-new]").onclick = newShift;
-		dlg.querySelector("[data-x]").onclick = newShift; // «لاحقاً» تُبقي شاشة فتح الوردية ظاهرة
+		dlg.querySelectorAll("[data-x]").forEach((x) => (x.onclick = newShift)); // «لاحقاً» و× تُبقي شاشة فتح الوردية ظاهرة
 		dlg.querySelector("[data-new]").focus();
 		POS.toast(p ? `أُغلقت الوردية — ${unsentLine(p)}` : "أُغلقت الوردية", "lock");
 		gate();

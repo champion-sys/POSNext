@@ -98,6 +98,7 @@
 	const now = () => new Date().toTimeString().slice(0, 5);
 	const qfmt = (q) => (Number.isInteger(q) ? String(q) : q.toFixed(3).replace(/0+$/, "").replace(/\.$/, ""));
 	const digits = (s) => String(s).replace(/[^0-9]/g, "");
+	const seqOf = (inv) => inv.no.split("-").pop(); // التسلسل داخل الوردية
 	const byCode = (c) => D().items.find((i) => i.code === c);
 	// تمرير داخل القائمة فقط (scrollIntoView قد يحرك الصفحة كلها)
 	function keepVisible(box, row) {
@@ -125,7 +126,7 @@
 		const out = [];
 		let t = 8 * 60 + 6;
 		for (let k = 0; k < 25; k++) {
-			const no = `${d.terminal}-${String(100 + k).padStart(6, "0")}`;
+			const no = window.POS_DOC_NO("INV", d.shift.invoices - 24 + k);
 			t += 5 + Math.floor(r() * 9);
 			const at = `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 			const cust = r() < 0.68 ? walkin : pick(custs.slice(1));
@@ -163,7 +164,7 @@
 				const c = Math.min(total, Math.round((total * 0.4) / 500) * 500 || total);
 				payments = c < total ? [mp("نقد", c), mp("بطاقة", total - c)] : [mp("نقد", total)];
 			}
-			out.push({ kind: "sale", no, at, customer: cust.name, phone: cust.phone || "", lines, total, payments, status: no.endsWith("000123") ? "failed" : "sent" });
+			out.push({ kind: "sale", no, at, customer: cust.name, phone: cust.phone || "", lines, total, payments, status: k === 23 ? "failed" : "sent" });
 		}
 		return out.reverse();
 	}
@@ -180,7 +181,7 @@
 			returned[inv.no] = { [i]: q };
 			const h = +inv.at.slice(0, 2), m = +inv.at.slice(3) + 22;
 			returns.push({
-				kind: "return", no: `R-${D().terminal}-${String(retSeq++).padStart(4, "0")}`, ref: inv.no,
+				kind: "return", no: window.POS_DOC_NO("RET", retSeq++), ref: inv.no,
 				at: `${String(h + Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`,
 				customer: inv.customer, phone: inv.phone, reason: "تالف",
 				lines: [{ ...inv.lines[i], qty: q }], total: -target, payments: [{ mode_of_payment: "نقد", amount: -target }], status: "sent",
@@ -204,11 +205,12 @@
 		const out = [];
 		// 8 فواتير أقدم من أسبوع (على السيرفر فقط) ثم 40 فاتورة في آخر 7 أيام
 		const plan = [];
-		for (let k = 0; k < 8; k++) plan.push(30 - k * 3);
+		for (let k = 0; k < 8; k++) plan.push(30 - Math.floor(k / 2) * 6);
 		for (let k = 0; k < 40; k++) plan.push(7 - Math.floor((k * 7) / 40));
-		let lastAgo = -1, t = 0;
+		let lastAgo = -1, t = 0, seq = 0;
+		const cur = parseInt(d.shift.name.split("-").pop(), 10), days = [...new Set(plan)]; // وردية لكل يوم
 		plan.forEach((ago, k) => {
-			if (ago !== lastAgo) { t = 8 * 60 + Math.floor(r() * 40); lastAgo = ago; }
+			if (ago !== lastAgo) { t = 8 * 60 + Math.floor(r() * 40); lastAgo = ago; seq = 0; }
 			t += 15 + Math.floor(r() * 70);
 			const day = new Date();
 			day.setDate(day.getDate() - ago);
@@ -230,7 +232,7 @@
 			const x = r();
 			const pay = cust.credit && x < 0.6 ? { method: CREDIT } : { mode_of_payment: x < 0.6 ? "نقد" : x < 0.75 ? "بطاقة" : x < 0.85 ? "جيب" : x < 0.93 ? "الكريمي" : "فلوسك" };
 			out.push({
-				kind: "sale", no: `${d.terminal}-${String(52 + k).padStart(6, "0")}`, at, ago,
+				kind: "sale", no: window.POS_DOC_NO("INV", ++seq, cur - days.length + days.indexOf(ago), day), at, ago,
 				date: day.toISOString().slice(0, 10), day: dayLabel(ago, day),
 				customer: cust.name, phone: cust.phone || "", lines, total,
 				payments: [{ ...pay, amount: total }], status: "sent", past: true,
@@ -246,7 +248,7 @@
 	// رقم فاتورة كامل يُفتح ولو كان أقدم، ويظهر «انتهت مدة الإرجاع»
 	function exactNo(inv, q) {
 		const s = q.trim().toUpperCase(), qd = digits(s);
-		return inv.no.toUpperCase() === s || (qd.length >= 5 && (digits(inv.no) === qd || digits(inv.no).endsWith(qd.padStart(6, "0"))));
+		return inv.no.toUpperCase() === s || (qd.length >= 10 && digits(inv.no) === qd);
 	}
 	function searchPast(server) {
 		const q = query.trim().toLowerCase();
@@ -352,6 +354,7 @@
 	store.newShift = function () {
 		const a = Array.isArray(POS.state.done_invoices) ? POS.state.done_invoices : [];
 		mark = { done: a.length, returns: returns.length };
+		retSeq = 1;
 	};
 	const methods = (inv) => inv.payments.filter((p) => p.amount).map(modeName);
 	function match(inv, f) {
@@ -362,8 +365,9 @@
 	function hit(inv, q) {
 		if (!q) return true;
 		const qd = digits(q);
-		if (inv.no.toLowerCase().includes(q) || (inv.customer || "").includes(q)) return true;
-		if (qd && qd.length >= 2 && (digits(inv.no).endsWith(qd) || digits(inv.no).includes(qd) || String(Math.abs(inv.total)).includes(qd))) return true;
+		if ((/[a-z-]/.test(q) && inv.no.toLowerCase().includes(q)) || (inv.customer || "").includes(q)) return true;
+		// أرقام فقط: التسلسل آخر الرقم، أو الرقم الطويل كاملاً، أو المبلغ (السنة واليوم والوردية مشتركة بين كل الفواتير فلا تُطابق وحدها)
+		if (/^[\d\s,-]+$/.test(q) && qd.length >= 2 && (seqOf(inv).endsWith(qd) || (qd.length >= 6 && digits(inv.no).includes(qd)) || String(Math.abs(inv.total)).includes(qd))) return true;
 		return false;
 	}
 	function filtered() {
@@ -375,7 +379,8 @@
 		const s = q.trim().toUpperCase();
 		const qd = digits(s);
 		if (!qd || qd.length < 5) return null;
-		return all().find((inv) => inv.no.toUpperCase() === s || digits(inv.no) === qd || digits(inv.no).endsWith(qd.padStart(6, "0"))) || null;
+		const list = all();
+		return list.find((inv) => inv.no.toUpperCase() === s) || (/^\d+$/.test(s) && list.find((inv) => inv.kind === "sale" && (digits(inv.no) === qd || seqOf(inv) === qd))) || null;
 	}
 
 	function retLeft(inv, i) {
@@ -921,7 +926,7 @@
 			lines.push({ ...l, qty: q });
 			back[i] = +((back[i] || 0) + q).toFixed(3);
 		});
-		const no = `R-${D().terminal}-${String(retSeq++).padStart(4, "0")}`;
+		const no = window.POS_DOC_NO("RET", retSeq++);
 		// Sales Invoice: is_return = 1، return_against = الفاتورة الأصلية
 		const m = ret.method;
 		const pay = m === CUST_CREDIT || m === CREDIT ? { method: m, amount: -amt } : { mode_of_payment: m, amount: -amt };

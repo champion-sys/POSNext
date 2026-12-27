@@ -45,7 +45,7 @@
 .inv-row {
 	display: grid; align-items: center; gap: var(--sanad-gap-md);
 	/* رقم | العميل | الحالة | المبلغ — أعمدة ثابتة حتى تصطف المبالغ على حافة النهاية */
-	grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) minmax(0, 8rem) minmax(0, 6.5rem);
+	grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 6.5rem) minmax(0, 5.5rem);
 	flex: none; min-block-size: var(--sanad-row-h); padding: var(--sanad-gap-xs) var(--sanad-panel-pad);
 	border-block-end: 1px solid var(--wa-border);
 	cursor: pointer; transition: background var(--dur) var(--ease);
@@ -69,7 +69,7 @@
 @keyframes inv-spin { to { transform: rotate(360deg); } }
 .inv-free-hint { align-self: flex-start; margin-inline: var(--sanad-panel-pad); }
 .inv-row__id, .inv-row__who, .inv-row__total { display: flex; flex-direction: column; min-inline-size: 0; line-height: var(--sanad-lh-tight); gap: var(--sanad-gap-2xs); }
-.inv-row__id b { font-size: var(--sanad-fs-sm); font-weight: 600; }
+.inv-row__id b { font-size: var(--sanad-fs-sm); font-weight: 600; white-space: nowrap; }
 .inv-row__id small, .inv-row__total small { font-size: var(--sanad-fs-xs); color: var(--wa-ink-4); }
 .inv-row__id small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inv-row__who b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -101,7 +101,7 @@
 [data-density="comfortable"] .inv-foot { display: none; }
 
 /* التفاصيل */
-.inv-dhead .panel__title { display: flex; gap: var(--sanad-gap-xs); align-items: baseline; }
+.inv-dhead .panel__title { display: flex; flex-wrap: wrap; gap: 0 var(--sanad-gap-md); align-items: baseline; }
 .inv-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sanad-gap-xs); }
 
 .inv-meta {
@@ -249,7 +249,7 @@
 
 /* شاشات أصغر */
 @media (max-width: 1280px) {
-	.inv-row { grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) minmax(0, 6.5rem) minmax(0, 5.5rem); }
+	.inv-row { grid-template-columns: 11rem minmax(0, 1fr) minmax(0, 5.5rem) minmax(0, 5rem); }
 	/* «أُرسلت» حالة كل فاتورة تقريباً: تختفي في الشاشات الضيقة وتبقى الحالات التي تحتاج انتباهاً */
 	.inv-row__tags .badge--ok { display: none; }
 }
@@ -278,3 +278,18 @@
 .inv-acts #retBtn { order: 9; margin-inline-start: auto; min-inline-size: 160px; }
 .inv-acts .panel__note { order: 8; margin-inline-start: auto; }
 .inv-acts:has(.panel__note) #retBtn { margin-inline-start: 0; }
+
+/* ===== سهولة الاستعمال (Pass 2) ===== */
+.inv-group small { font-size: var(--sanad-fs-xs); }
+/* رقم الفاتورة الأصلية في تفاصيل المرتجع: هدف نقر بارتفاع ctl-h-xs */
+.inv-link { display: inline-flex; align-items: center; min-block-size: var(--sanad-ctl-h-xs); }
+/* اللمس: كل ما يُلمس 44 على الأقل */
+[data-density="comfortable"] .inv .btn--sm, [data-density="comfortable"] .inv-dlg .btn--sm { block-size: var(--sanad-ctl-h); }
+[data-density="comfortable"] .inv-seg { block-size: calc(var(--sanad-ctl-h) + 4px); }
+[data-density="comfortable"] .inv-reasons button, [data-density="comfortable"] .inv-methods button { block-size: var(--sanad-ctl-h); }
+[data-density="comfortable"] .inv-find__it { min-block-size: var(--sanad-ctl-h); }
+[data-density="comfortable"] .inv-link { min-block-size: var(--sanad-ctl-h-sm); }
+/* الشاشات الضيقة: عمود الرقم بعرض محتواه حتى لا يُقص تاريخ فواتير الأيام السابقة */
+@media (max-width: 1100px) {
+	.inv-row { grid-template-columns: minmax(5.5rem, max-content) minmax(0, 1fr) auto; }
+}

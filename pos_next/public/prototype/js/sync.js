@@ -17,7 +17,7 @@
 	const LOG = (S.sync_log = S.sync_log || [
 		{ at: "07:55", kind: "ok", text: "نُزّلت الأصناف والأسعار والعملاء" },
 		{ at: "07:58", kind: "ok", text: "فُتحت الوردية وأُرسلت للسيرفر" },
-		{ at: "09:12", kind: "fail", text: "فشل إرسال K1-000123 — انتهت مهلة الاتصال" },
+		{ at: "09:12", kind: "fail", text: `فشل إرسال ${window.POS_DOC_NO("INV", 46)} — انتهت مهلة الاتصال` },
 	]);
 	const log = (kind, text) => { LOG.unshift({ at: now(), kind, text }); if (LOG.length > 40) LOG.pop(); };
 
@@ -30,23 +30,33 @@
 		const st = store(), on = S.online;
 		const w = st.sync.waiting.length + (S.pending || 0), f = st.sync.failed.length, s = st.sync.sent.length;
 		const stale = MASTERS.filter((m) => m.stale).length;
+		// الجواب أولاً: هل أُرسل كل شيء؟ ما الذي فشل؟ ماذا أفعل؟ — بإجراء واحد واضح
+		let tone, icon, head, hint;
+		if (!on) { tone = "wn"; icon = "wifioff"; head = "بدون نت — البيع مستمر"; hint = w + f ? `${w + f} فاتورة محفوظة على الجهاز، تُرسل تلقائياً عند عودة النت. يمكنك البيع وإغلاق الوردية.` : "يمكنك البيع وإغلاق الوردية؛ كل شيء يُرسل تلقائياً عند عودة النت."; }
+		else if (f) { tone = "dg"; icon = "warn"; head = `${f} فاتورة لم تُرسل`; hint = "اضغط «أعد الإرسال». إذا تكرر الفشل أبلغ المشرف."; }
+		else if (w) { tone = "wn"; icon = "clock"; head = `${w} فاتورة تنتظر الإرسال`; hint = "تُرسل تلقائياً خلال لحظات، أو اضغط «أرسل الآن»."; }
+		else { tone = "ok"; icon = "tick"; head = "كل الفواتير أُرسلت"; hint = `متصل بالسيرفر · آخر مزامنة ${S.last_sync || "09:40"}`; }
+		const canSend = on && w + f > 0;
 		el.innerHTML = `<div class="sy">
 			<header class="sy-head">
-				<div class="sy-conn ${on ? "is-on" : "is-off"}">${ico(on ? "wifi" : "wifioff", "md")}<div><b>${on ? "متصل بالسيرفر" : "بدون نت"}</b><small>${on ? "آخر مزامنة " + (S.last_sync || "09:40") : "البيع مستمر — تُحفظ الفواتير على الجهاز"}</small></div></div>
-				<div class="sy-kpi"><span>تنتظر</span><b class="num">${w}</b></div>
-				<div class="sy-kpi ${f ? "is-dg" : ""}"><span>فشلت</span><b class="num">${f}</b></div>
-				<div class="sy-kpi"><span>أُرسلت اليوم</span><b class="num">${s}</b></div>
-				<div class="sy-kpi"><span>مسودات على الجهاز</span><b class="num">${heldN()}</b></div>
-				<div class="sy-head__acts">
-					<button class="btn btn--pri" data-act="send" ${!on || !(w + f) ? "disabled" : ""}>${ico("sync")}أرسل الآن ${POS.kbd("Alt+S", "kbd--on-dark")}</button>
-					<button class="btn" data-act="pull" ${!on ? "disabled" : ""}>${ico("back")}حدّث البيانات ${POS.kbd("Alt+U")}</button>
+				<div class="sy-st is-${tone}" role="status">
+					<span class="sy-st__i">${ico(icon, "md")}</span>
+					<div class="sy-st__t"><b>${head}</b><small>${hint}</small></div>
+					<div class="sy-head__acts">
+						${canSend ? `<button class="btn btn--pri btn--lg" data-act="send">${ico("sync")}${f ? "أعد الإرسال" : "أرسل الآن"} ${POS.kbd("Alt+S", "kbd--on-dark")}</button>` : ""}
+						<button class="btn${canSend ? " btn--ghost" : ""}" data-act="pull" ${!on ? "disabled" : ""}>${ico("back")}حدّث البيانات ${POS.kbd("Alt+U")}</button>
+					</div>
+				</div>
+				<div class="sy-kpis">
+					<div class="sy-kpi ${f ? "is-dg" : ""}"><span>فشل إرسالها</span><b class="num">${f}</b></div>
+					<div class="sy-kpi ${w ? "is-wn" : ""}"><span>تنتظر</span><b class="num">${w}</b></div>
+					<div class="sy-kpi"><span>أُرسلت اليوم</span><b class="num">${s}</b></div>
+					<div class="sy-kpi"><span>مسودات على الجهاز</span><b class="num">${heldN()}</b></div>
 				</div>
 			</header>
-			${!on ? `<p class="sy-banner">${ico("wifioff", "sm")}النت مقطوع. يمكنك البيع وإغلاق الوردية؛ كل شيء يُرسل تلقائياً عند عودة النت.</p>` : ""}
-			${f ? `<p class="sy-banner sy-banner--dg">${ico("alert", "sm")}<span><b class="num">${f}</b> فاتورة فشل إرسالها. اضغط «أعد المحاولة»؛ إذا تكرر الفشل أبلغ المشرف.</span><button class="btn btn--sm" data-act="retry" ${!on ? "disabled" : ""}>أعد المحاولة</button></p>` : ""}
 			<section class="sy-panel panel">
 				<nav class="sy-tabs" role="tablist">
-					${[["queue", "الفواتير", w + f], ["masters", "بيانات السيرفر", stale], ["log", "السجل", 0]].map(([k, t, n], i) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${t}${n ? `<span class="sy-dot num">${n}</span>` : ""}<kbd class="kbd">${i + 1}</kbd></button>`).join("")}
+					${[["queue", "الفواتير", w + f], ["masters", "بيانات السيرفر", stale], ["log", "السجل", 0]].map(([k, t, n], i) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}"><kbd class="kbd">${i + 1}</kbd>${t}${n ? `<span class="sy-dot num">${n}</span>` : ""}</button>`).join("")}
 				</nav>
 				<div class="sy-body">${tab === "queue" ? queue(st) : tab === "masters" ? masters() : logView()}</div>
 			</section>
@@ -54,15 +64,15 @@
 	}
 
 	function queue(st) {
-		const rows = [...st.sync.failed.map((x) => [x, "failed"]), ...st.sync.waiting.map((x) => [x, "waiting"]), ...st.sync.sent.slice(-12).reverse().map((x) => [x, "sent"])];
+		const rows = [...st.sync.failed.map((x) => [x, "failed"]), ...st.sync.waiting.map((x) => [x, "waiting"]), ...st.sync.sent.slice(0, 12).map((x) => [x, "sent"])];
 		if (!rows.length) return `<div class="sy-empty">${ico("tick", "md")}<b>لا توجد فواتير بعد</b></div>`;
-		const badge = (k) => k === "failed" ? `<span class="badge badge--dg">${ico("alert", "xs")}فشل (Failed)</span>` : k === "waiting" ? `<span class="badge badge--wn">${ico("clock", "xs")}بانتظار الإرسال (Pending)</span>` : `<span class="badge badge--ok">${ico("tick", "xs")}أُرسلت (Synced)</span>`;
+		const badge = (k) => k === "failed" ? `<span class="badge badge--dg" title="Failed">${ico("alert", "xs")}لم تُرسل</span>` : k === "waiting" ? `<span class="badge badge--wn" title="Pending">${ico("clock", "xs")}تنتظر</span>` : `<span class="badge badge--ok" title="Synced">${ico("tick", "xs")}أُرسلت</span>`;
 		return `<div class="sy-table" role="table">
-			<div class="sy-tr sy-th" role="row"><span>الفاتورة · offline_id</span><span>وقت البيع</span><span>synced_at</span><span>العميل</span><span class="ta-e">المبلغ</span><span>الحالة</span><span></span></div>
+			<div class="sy-tr sy-th" role="row"><span title="offline_id">الفاتورة</span><span>وقت البيع</span><span title="synced_at">وقت الإرسال</span><span>العميل</span><span class="ta-e">المبلغ</span><span>الحالة</span><span></span></div>
 			${rows.map(([x, k]) => `<div class="sy-tr${k === "failed" ? " is-dg" : ""}" role="row">
 				<span class="num" title="${esc(x.uid || x.no)}">${esc(x.no)}${x.kind === "return" ? ` <small class="sy-ret">مرتجع</small>` : ""}${x.uid ? `<small class="sy-uid">${esc(x.uid.split("-").slice(1).join("-"))}</small>` : ""}</span><span class="num">${esc(x.at || "")}</span><span class="num">${k === "sent" ? esc(hm(x.synced_at) || x.at || "") : "—"}</span><span>${esc(x.customer || "")}</span>
 				<span class="num ta-e">${fmt(Math.abs(x.total))}</span><span>${badge(k)}</span>
-				<span>${k === "failed" ? `<button class="btn btn--sm" data-act="retry" ${!S.online ? "disabled" : ""}>${ico("sync")}أعد</button>` : ""}</span></div>`).join("")}
+				<span>${k === "failed" ? `<button class="btn btn--sm" data-act="retry" ${!S.online ? "disabled" : ""} aria-label="أعد إرسال ${esc(x.no)}">${ico("sync")}أعد الإرسال</button>` : ""}</span></div>`).join("")}
 			${st.sync.sent.length > 12 ? `<p class="sy-more">و<span class="num">${st.sync.sent.length - 12}</span> فاتورة مُرسلة أخرى في شاشة الفواتير</p>` : ""}
 		</div>`;
 	}

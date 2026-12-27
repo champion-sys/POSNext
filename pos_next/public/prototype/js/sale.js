@@ -3,12 +3,18 @@
 	const D = POS_DATA;
 	const S = POS.state;
 	const ico = POS.ico, fmt = POS.fmt, kbd = POS.kbd, esc = POS.esc;
+	const PEN = '<svg class="wa-ico" width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.5 4.5l3 3L7 16H4v-3l8.5-8.5Z"/></svg>';
 
 	// حالة الفاتورة الحالية تبقى عند التنقل بين الشاشات
 	let saved = null;
 	try { saved = JSON.parse(localStorage.getItem("pos.cart") || "null"); } catch (e) { saved = null; }
 	const cart = (S.cart = S.cart || saved || { lines: [], sel: -1, customer: D.customers[0], disc: null, no: null });
-	if (cart.no && saved && saved.no) { const n = parseInt(String(saved.no).split("-")[1], 10); if (n >= S.next_no) S.next_no = n + 1; }
+	// فاتورة محفوظة من هذه الوردية تُبقي رقمها، وغيرها (وردية أخرى أو شكل قديم) تأخذ رقماً جديداً
+	if (cart.no && saved && saved.no) {
+		const m = /^INV-\d{4}-\d{2}-(\d+)-(\d{5,})$/.exec(saved.no);
+		if (m && +m[1] === parseInt(D.shift.name.split("-").pop(), 10)) S.next_no = Math.max(S.next_no, +m[2] + 1);
+		else cart.no = null;
+	}
 	const persist = () => { try { localStorage.setItem("pos.cart", JSON.stringify(cart)); } catch (e) { /* */ } };
 	if (!cart.no) cart.no = POS.invoice_no();
 	S.held_extra = S.held_extra || [];
@@ -62,12 +68,15 @@
 		{ key: "detail", icon: "doc", label: "مفصّل" },
 	];
 	const pickView = (list, v, d) => (list.some((x) => x.key === v) ? v : d);
-	S.view_items = pickView(ITEM_VIEWS, S.view_items || LS.getItem("pos.view_items"), on("default_card_view", true) ? "small" : "list");
+	S.view_items = pickView(ITEM_VIEWS, S.view_items || LS.getItem("pos.view_items"), on("default_card_view", true) ? "medium" : "list");
 	S.view_cart = pickView(CART_VIEWS, S.view_cart || LS.getItem("pos.view_cart"), "table");
 	function setView(kind, v) {
 		if (kind === "items") { S.view_items = v; LS.setItem("pos.view_items", v); renderViews(); renderGrid(); }
 		else { S.view_cart = v; LS.setItem("pos.view_cart", v); renderViews(); renderTicket(); }
 	}
+	// الجوال: بطاقات متجر أو قائمة، والسلة دائماً بالصور
+	const itemView = () => (POS.mobile && S.view_items === "small" ? "medium" : S.view_items);
+	const cartView = () => (POS.mobile ? "detail" : S.view_cart);
 	function cycle(kind) {
 		const list = kind === "items" ? ITEM_VIEWS : CART_VIEWS;
 		const cur = kind === "items" ? S.view_items : S.view_cart;
@@ -78,11 +87,11 @@
 	}
 	function renderViews() {
 		if (!root) return;
-		root.querySelector("#vItems").innerHTML = ITEM_VIEWS.map((v) => `<button class="${S.view_items === v.key ? "is-on" : ""}" data-v="${v.key}" title="${v.label} (Alt+V)" aria-pressed="${S.view_items === v.key}">${ico(v.icon)}<span>${v.label}</span></button>`).join("");
+		root.querySelector("#vItems").innerHTML = ITEM_VIEWS.map((v) => `<button class="${itemView() === v.key ? "is-on" : ""}" data-v="${v.key}" title="${v.label} (Alt+V)" aria-label="${v.label}" aria-pressed="${itemView() === v.key}">${ico(v.icon)}<span>${v.label}</span></button>`).join("");
 		root.querySelector("#vCart").innerHTML = CART_VIEWS.map((v) => `<button class="${S.view_cart === v.key ? "is-on" : ""}" data-v="${v.key}" title="عرض ${v.label} (Alt+C)" aria-pressed="${S.view_cart === v.key}">${ico(v.icon)}</button>`).join("");
 	}
 
-	let root, q = "", cat = "all", hl = 0, results = [], lastAdded = null;
+	let root, q = "", cat = "all", hl = 0, results = [], lastAdded = null, bump = null;
 	let priceMode = false, lastDone = null;
 
 	// ===== قارئ الباركود: أرقام متتالية سريعة تنتهي بـ Enter =====
@@ -201,7 +210,7 @@
 		} else { cart.lines.push({ code: item.code, name: item.name, price, base: price, qty, uom, weighed: !!item.weighed }); i = cart.lines.length - 1; }
 		beep(true); flash(false);
 		cart.sel = i;
-		lastAdded = item.code;
+		lastAdded = item.code; bump = item.code;
 		renderTicket();
 		renderGrid();
 	}
@@ -222,7 +231,7 @@
 		const no = cart.no;
 		renderTicket();
 		renderGrid();
-		POS.toast(`حُذف «${esc(l.name)}»`, "trash", { label: "تراجع", fn: () => { if (cart.no !== no) return; cart.lines.splice(i, 0, l); cart.sel = i; renderTicket(); renderGrid(); } });
+		POS.toast(`حُذف «${esc(l.name)}»`, "trash", { label: "تراجع", fn: () => { if (cart.no !== no) return; cart.lines.splice(i, 0, l); cart.sel = i; renderTicket(); renderGrid(); focus(); } });
 	}
 	function newInvoice() {
 		cart.lines = []; cart.sel = -1; cart.customer = D.customers[0]; cart.disc = null; cart.no = POS.invoice_no();
@@ -370,15 +379,18 @@
 					<div class="tk__no"><small>فاتورة</small><b class="num" id="tkNo"></b></div>
 					<button class="tk__cust" id="custBtn"></button>
 					<button class="tk__menu" id="tkMenu" aria-label="المزيد" title="المزيد">${ico("more")}</button>
+					<button class="tk__close" data-mclose aria-label="إغلاق السلة">${ico("caret", "md")}</button>
 					<div class="vsw vsw--dark" id="vCart" role="group" aria-label="عرض السلة"></div>
 				</div>
 				<div class="tk__lines" id="lines" role="listbox" aria-label="سطور الفاتورة"></div>
+				<div class="tk__selbar" id="selbar"></div>
 				<div class="tk__foot" id="foot"></div>
 			</section>
+			<div class="split" id="split" role="separator" tabindex="0" aria-label="الفاصل بين السلة والأصناف" title="اسحب لتغيير المقاس — نقرتان للرجوع إلى الافتراضي"></div>
 			<section class="cat" aria-label="الأصناف">
 				<div class="cmd">
 					<label class="field">${ico("scan", "md")}
-						<input id="q" autocomplete="off" placeholder="امسح الباركود أو اكتب اسم الصنف" aria-label="بحث أو باركود">
+						<input id="q" autocomplete="off" placeholder="${POS.mobile ? "ابحث أو امسح الباركود" : "امسح الباركود أو اكتب اسم الصنف"}" aria-label="بحث أو باركود">
 						<span class="cmd__qty num" id="qtyChip"></span>
 						${kbd("F2")}
 					</label>
@@ -386,11 +398,12 @@
 					<div class="vsw" id="vItems" role="group" aria-label="عرض الأصناف"></div>
 				</div>
 				<div class="pcp" id="pcp" hidden></div>
-				<div class="cats" id="cats" role="tablist"></div>
+				<div class="cats-w"><button class="cats__nav cats__nav--prev" data-nav="-1" tabindex="-1" aria-label="أقسام سابقة">${ico("chevronEnd")}</button><div class="cats" id="cats" role="tablist"></div><button class="cats__nav cats__nav--next" data-nav="1" tabindex="-1" aria-label="أقسام أخرى">${ico("chevronStart")}</button></div>
 				<div class="grid" id="grid"></div>
 			</section>
 		</div>`;
 
+		initSplit(el);
 		const qi = el.querySelector("#q");
 		qi.addEventListener("input", () => { const had = !!q; q = qi.value; hl = 0; renderGrid(); renderQtyChip(); if (had !== !!q) renderCats(); });
 		qi.addEventListener("pointerdown", () => { qi.inputMode = "text"; });
@@ -405,6 +418,7 @@
 		el.querySelector("#grid").addEventListener("contextmenu", (e) => { const b = e.target.closest("[data-code]"); if (b) { e.preventDefault(); openInfo(byCode(b.dataset.code)); } });
 		el.querySelector("#grid").addEventListener("click", (e) => {
 			const b = e.target.closest("[data-code]");
+			if (b && e.target.closest("[data-mdec]")) { const i = cart.lines.findIndex((l) => l.code === b.dataset.code); if (i >= 0) setQty(i, cart.lines[i].qty - 1); return; }
 			if (b && b.getAttribute("aria-disabled") === "true") { add(byCode(b.dataset.code)); return; }
 			if (b) { add(byCode(b.dataset.code), parseQty()); if (q) { q = ""; qi.value = ""; renderGrid(); renderQtyChip(); } focus(); }
 		});
@@ -422,9 +436,17 @@
 			else selectLine(i);
 			focus();
 		});
+		el.querySelector("#selbar").addEventListener("click", (e) => { if (e.target.closest("[data-opt]") && cart.lines[cart.sel]) openLine(cart.sel); });
 		el.querySelector("#pcBtn").addEventListener("click", () => togglePrice());
 		el.querySelector("#pcBtn").addEventListener("mousedown", (e) => e.preventDefault());
 		el.querySelector("#cats").addEventListener("scroll", catsEdge, { passive: true });
+		// أسهم الأقسام: تمرير صفحة نحو النهاية أو البداية (في RTL النهاية يساراً)
+		el.querySelectorAll(".cats__nav").forEach((b) => {
+			b.addEventListener("mousedown", (e) => e.preventDefault());
+			b.addEventListener("click", () => { const c = el.querySelector("#cats"); c.scrollBy({ left: -(+b.dataset.nav) * c.clientWidth * 0.7, behavior: "smooth" }); focus(); });
+		});
+		// المسح يبقى في خانة البحث مهما نُقر في الفاتورة
+		el.querySelector("#lines").addEventListener("click", (e) => { if (!e.target.closest("[data-i]")) focus(); });
 		el.querySelector("#custBtn").addEventListener("click", openCustomer);
 		el.querySelector("#tkMenu").addEventListener("click", openMore);
 		el.querySelector("#vItems").addEventListener("click", (e) => { const b = e.target.closest("[data-v]"); if (b) { setView("items", b.dataset.v); focus(); } });
@@ -440,12 +462,71 @@
 		if (S.parked_notice) { S.parked_notice = false; setTimeout(() => POS.toast("حُفظت الفاتورة الحالية كمسودة", "pause"), 0); }
 		focus();
 	}
+	// ===== الفاصل بين السلة والأصناف: يُحفظ كنسبة على هذا الجهاز، والحدود الدنيا في sale.css =====
+	function initSplit(el) {
+		const sale = el.querySelector(".sale"), h = el.querySelector("#split"), tk = el.querySelector(".tk");
+		if (POS.mobile) return;
+		const narrow = { matches: false }; // الجوال بلا فاصل
+		const key = () => (narrow.matches ? ["--split-v", "pos.split_v"] : ["--split", "pos.split"]);
+		const box = () => { const r = sale.getBoundingClientRect(), p = parseFloat(getComputedStyle(sale).paddingTop) || 0; return { right: r.right - p, bottom: r.bottom - p, w: r.width - 2 * p, h: r.height - 2 * p }; };
+		// النسبة الفعلية بعد تطبيق الحدود
+		const real = () => { const b = box(), t = tk.getBoundingClientRect(); return narrow.matches ? (t.height / b.h) * 100 : (t.width / b.w) * 100; };
+		const aria = () => { h.setAttribute("aria-orientation", narrow.matches ? "horizontal" : "vertical"); h.setAttribute("aria-valuemin", 0); h.setAttribute("aria-valuemax", 100); h.setAttribute("aria-valuenow", Math.round(real())); };
+		const set = (pct) => { sale.style.setProperty(key()[0], pct.toFixed(2) + "%"); aria(); };
+		const save = () => { const k = key()[1], pct = real(); set(pct); try { LS.setItem(k, pct.toFixed(2)); } catch (e) { /* */ } };
+		const reset = () => { const [v, k] = key(); sale.style.removeProperty(v); try { LS.removeItem(k); } catch (e) { /* */ } aria(); };
+		[["--split", "pos.split"], ["--split-v", "pos.split_v"]].forEach(([v, k]) => { const n = parseFloat(LS.getItem(k)); if (n > 0 && n < 100) sale.style.setProperty(v, n + "%"); });
+
+		let off = null, moved = false;
+		h.addEventListener("pointerdown", (e) => {
+			if (e.button) return;
+			e.preventDefault();
+			const t = tk.getBoundingClientRect();
+			off = narrow.matches ? e.clientY - t.top : e.clientX - t.left; // فلا يقفز الفاصل عند أول لمسة
+			moved = false;
+			h.setPointerCapture(e.pointerId);
+			h.classList.add("is-drag"); sale.classList.add("is-split");
+		});
+		h.addEventListener("pointermove", (e) => {
+			if (off === null) return;
+			moved = true;
+			const b = box();
+			set(Math.min(100, Math.max(0, narrow.matches ? ((b.bottom - (e.clientY - off)) / b.h) * 100 : ((b.right - (e.clientX - off)) / b.w) * 100)));
+		});
+		const end = () => {
+			if (off === null) return;
+			off = null;
+			h.classList.remove("is-drag"); sale.classList.remove("is-split");
+			if (moved) save();
+			focus();
+		};
+		h.addEventListener("pointerup", end);
+		h.addEventListener("pointercancel", end);
+		h.addEventListener("dblclick", () => { reset(); focus(); });
+		h.addEventListener("keydown", (e) => {
+			const d = { ArrowLeft: 2, ArrowUp: 2, ArrowRight: -2, ArrowDown: -2 }[e.key];
+			if (d) { e.preventDefault(); e.stopPropagation(); set(real() + d); save(); }
+			else if (e.key === "Home") { e.preventDefault(); e.stopPropagation(); reset(); }
+			else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); focus(); }
+		});
+		new ResizeObserver(() => {
+			if (!sale.isConnected) return; // خرجنا من شاشة البيع
+			catsEdge(); aria();
+			// الإشعار يظهر فوق الأصناف، فلا يغطي أزرار الدفع
+			const r = el.querySelector(".cat").getBoundingClientRect(), d = document.documentElement.style;
+			if (r.width) { d.setProperty("--cat-w", r.width + "px"); d.setProperty("--cat-b", innerHeight - r.bottom + "px"); }
+		}).observe(el.querySelector(".cat"));
+	}
 	// تلميح التمرير في الأقسام: القناع يختفي عند الوصول للنهاية أو إن لم يوجد تمرير
 	function catsEdge() {
 		const c = root && root.querySelector("#cats");
 		if (!c) return;
 		const end = Math.abs(c.scrollLeft) + c.clientWidth >= c.scrollWidth - 2;
+		const start = Math.abs(c.scrollLeft) <= 2;
 		c.classList.toggle("is-end", end);
+		c.classList.toggle("is-start", start);
+		const w = c.parentElement;
+		if (w) { w.classList.toggle("has-next", !end); w.classList.toggle("has-prev", !start); }
 	}
 
 	// ===== فحص السعر: المسح يعرض السعر ولا يضيف شيئاً =====
@@ -455,7 +536,7 @@
 		const b = root.querySelector("#pcBtn"), f = root.querySelector(".cmd .field"), qi = root.querySelector("#q"), p = root.querySelector("#pcp");
 		b.setAttribute("aria-pressed", priceMode); b.classList.toggle("is-on", priceMode);
 		f.classList.toggle("is-check", priceMode);
-		qi.placeholder = priceMode ? "فحص سعر: امسح الصنف أو اكتب اسمه — Esc للخروج" : "امسح الباركود أو اكتب اسم الصنف";
+		qi.placeholder = priceMode ? (POS.mobile ? "صنف لفحص سعره" : "امسح الصنف لفحص سعره") : POS.mobile ? "ابحث أو امسح الباركود" : "امسح الباركود أو اكتب اسم الصنف";
 		if (!priceMode) { p.hidden = true; p.innerHTML = ""; }
 		else { p.hidden = false; p.innerHTML = `<div class="pcp__idle">${ico("tag", "md")}<span><b>وضع فحص السعر</b><small>امسح الصنف لعرض سعره. لا يُضاف شيء للفاتورة.</small></span></div>`; }
 		focus();
@@ -469,12 +550,21 @@
 				<div class="pcp__price"><b class="num">${fmt(it.price)}</b><span>ريال / ${esc(it.weighed ? "كغ" : it.uom)}</span></div>
 				${units ? `<div class="pcp__u">${units}</div>` : ""}
 				<span class="pcp__s ${it.stock <= 0 ? "t-dg" : it.stock <= 10 ? "t-wn" : ""}">الرصيد <b class="num">${it.stock}</b> ${esc(it.uom)}</span></div>
-			<button class="btn btn--sm" data-pcadd>${ico("plus2")}أضف للفاتورة</button>`;
+			<button class="btn" data-pcadd>${ico("plus2")}أضف للفاتورة</button>`;
 		p.querySelector("[data-pcadd]").onclick = () => { togglePrice(false); add(it); focus(); };
 		beep(true);
 	}
 
 	function renderCats() {
+		if (POS.mobile) {
+			const thumb = (c) => c.key === "all" ? ico("grid", "lg") : c.key === "quick" ? ico("bolt", "lg") : pic(D.items.find((i) => i.cat === c.key && i.image) || D.items.find((i) => i.cat === c.key) || D.items[0]).replace('loading="lazy" decoding="async"', 'decoding="sync"');
+			root.querySelector("#cats").innerHTML = D.categories.map((c) => {
+				const on = (q ? "all" : cat) === c.key;
+				return `<button class="mcat${on ? " is-on" : ""}" data-cat="${c.key}" role="tab" aria-selected="${on}"><span class="mcat__pic">${thumb(c)}</span><span class="mcat__t">${c.label}</span></button>`;
+			}).join("");
+			catsEdge();
+			return;
+		}
 		root.querySelector("#cats").innerHTML = D.categories
 			.map((c) => {
 				const n = c.key === "all" ? D.items.length : c.key === "quick" ? (D.quick_codes || []).length : D.items.filter((i) => i.cat === c.key).length;
@@ -496,7 +586,7 @@
 		}
 		const inCart = {};
 		cart.lines.forEach((l) => (inCart[l.code] = l.qty));
-		const v = S.view_items;
+		const v = itemView();
 		g.className = v === "list" ? "lst" : v === "small" ? "ims" : "imm";
 		const neg = NEG_STOCK();
 		const blocked = (it) => !neg && it.stock <= 0;
@@ -504,10 +594,44 @@
 			const out = blocked(it), low = !out && it.stock > 0 && it.stock <= 10;
 			return out ? `<span class="it__stock is-out">نفد</span>` : low ? `<span class="it__stock is-low">باقي ${it.stock}</span>` : `<span class="it__stock">${it.stock} ${it.uom}</span>`;
 		};
-		const qBadge = (it) => (inCart[it.code] ? `<span class="it__inq num">${inCart[it.code]}</span>` : "");
+		const qBadge = (it) => (inCart[it.code] ? `<span class="it__inq num${it.code === bump ? " is-bump" : ""}">${qfmt(inCart[it.code])}</span>` : "");
 		const isHl = (k) => q && k === hl;
+		if (POS.mobile) {
+			// بطاقة متجر: لمسة تضيف، وبعدها يظهر − العدد + في مكان زر الإضافة
+			g.className = v === "list" ? "mgrid mgrid--list" : "mgrid";
+			// زيادة العدد تغيّر البطاقة نفسها فقط، فلا تومض الصور ولا يتحرك التمرير
+			const ctlOf = (it) => {
+				const n = inCart[it.code];
+				if (blocked(it)) return "";
+				return n && !it.weighed
+					? `<span class="mc__ctl mc__step"><button data-mdec aria-label="أنقص">${ico(n === 1 ? "trash" : "minus")}</button><b class="num${it.code === bump ? " is-bump" : ""}">${qfmt(n)}</b><button data-minc aria-label="زد">${ico("plus2")}</button></span>`
+					: `<button class="mc__ctl mc__add" data-minc aria-label="أضف ${esc(it.name)}">${n ? `<b class="num">${qfmt(n)}</b>` : ico(it.weighed ? "scale" : "plus2", "md")}</button>`;
+			};
+			const sig = v + results.map((it) => it.code + (blocked(it) ? "x" : "")).join();
+			if (g._sig === sig && g.querySelector(".mc")) {
+				results.forEach((it, k) => {
+					const c = g.children[k], n = String(inCart[it.code] || "");
+					if (c.dataset.n === n) return;
+					c.dataset.n = n; c.classList.toggle("is-in", !!n);
+					const x = c.querySelector(".mc__ctl"); if (x) x.outerHTML = ctlOf(it);
+				});
+			} else {
+				g._sig = sig;
+				g.innerHTML = results.map((it) => {
+					const n = inCart[it.code], off = blocked(it);
+					return `<article class="mc${n ? " is-in" : ""}" data-code="${it.code}" data-n="${n || ""}" ${off ? 'aria-disabled="true"' : ""}>
+						<span class="mc__img">${pic(it)}${off ? `<span class="mc__out">نفد</span>` : ""}</span>
+						<span class="mc__name">${esc(it.name)}</span>
+						<span class="mc__info"><span class="mc__price num">${fmt(it.price)}<small>ريال${it.weighed ? "/كغ" : ""}</small></span>${off ? "" : stockOf(it)}</span>
+						${ctlOf(it)}</article>`;
+				}).join("");
+				g.scrollTop = 0;
+			}
+			bump = null;
+			return;
+		}
 		if (v === "list") {
-			g.innerHTML = `<div class="lst__head"><span>الصنف</span><span>المخزون</span><span class="ta-e">السعر</span><span class="ta-e">بالسلة</span></div>
+			g.innerHTML = `<div class="lst__head"><span>الصنف</span><span class="ta-e">المخزون</span><span class="ta-e">السعر</span><span class="ta-e">بالسلة</span></div>
 				<div class="lst__body">${results.map((it, k) => `<button class="lr${isHl(k) ? " is-hl" : ""}" data-code="${it.code}" ${blocked(it) ? 'aria-disabled="true"' : ""}>
 					<span class="lr__name"><span class="lr__pic">${pic(it)}</span><span class="lr__txt"><b>${esc(it.name)}</b><small class="num">${it.barcode || "رمز " + it.code}${it.weighed ? " · بالوزن" : ""}</small></span></span>${stockOf(it)}
 					<span class="lr__price num">${fmt(it.price)}</span><span class="lr__q">${qBadge(it)}</span></button>`).join("")}</div>`;
@@ -522,6 +646,7 @@
 				<span class="imd__txt"><span class="imd__name">${esc(it.name)}</span>
 				<span class="it__row"><span class="it__price num">${fmt(it.price)}${it.weighed ? "<small>/كغ</small>" : ""}</span>${stockOf(it)}</span></span></button>`).join("");
 		}
+		bump = null;
 		const h = g.querySelector(".is-hl");
 		if (h) h.scrollIntoView({ block: "nearest" });
 	}
@@ -536,27 +661,28 @@
 		root.querySelector("#custBtn").classList.toggle("has-debt", bal);
 		const L = root.querySelector("#lines");
 		if (!cart.lines.length) {
-			L.innerHTML = `<div class="tk__empty">${ico("scan", "lg")}<b>الفاتورة فارغة</b><p>امسح الباركود أو اضغط على صنف لإضافته. اكتب «3*حليب» لإضافة 3 حبات مرة واحدة.</p></div>`;
+			L.innerHTML = `<div class="tk__empty">${ico("scan", "lg")}<b>الفاتورة فارغة</b><p>امسح الباركود الآن، أو اضغط على صنف من القائمة.</p>
+				<button class="tk__go" data-go>${ico("search")}<span>خانة البحث جاهزة للمسح</span>${kbd("F2")}</button>
+				<small>اكتب «3*حليب» لإضافة 3 حبات مرة واحدة</small></div>`;
 		} else {
 			const tags = (l) => `${l.disc ? `<span class="ln__disc">خصم ${l.disc}٪</span>` : ""}${l.price !== l.base ? `<span class="ln__disc">سعر معدّل</span>` : ""}${l.note ? `<span class="ln__note">${ico("note", "xs")}${esc(l.note)}</span>` : ""}`;
 			const qtyCtl = (l) => l.weighed
-				? `<span class="step"><button data-act="weigh" aria-label="وزن جديد" title="وزن جديد">${ico("scale")}</button><b class="num">${qfmt(l.qty)}</b></span>`
-				: `<span class="step"><button data-act="dec" aria-label="أنقص">${ico(l.qty === 1 ? "trash" : "minus")}</button><b class="num">${qfmt(l.qty)}</b><button data-act="inc" aria-label="زد">${ico("plus2")}</button></span>`;
-			const opt = `<button class="ln__opt" data-act="opts" aria-label="خيارات السطر" title="خيارات السطر (Alt+S)">${ico("gear")}</button>`;
-			if (S.view_cart === "table") {
-				L.innerHTML = `<div class="tk__cols"><span>الصنف</span><span></span><span class="ta-c">الكمية</span><span class="ta-e">المجموع</span></div>` + cart.lines
+				? `<span class="step"><button data-act="weigh" aria-label="وزن جديد" title="وزن جديد">${ico("scale")}</button><b class="num step__w">${qfmt(l.qty)}</b></span>`
+				: `<span class="step"><button data-act="dec" ${l.qty === 1 ? 'class="is-del" aria-label="احذف السطر"' : 'aria-label="أنقص"'}>${ico(l.qty === 1 ? "trash" : "minus")}</button><b class="num">${qfmt(l.qty)}</b><button data-act="inc" aria-label="زد">${ico("plus2")}</button></span>`;
+			if (cartView() === "table") {
+				L.innerHTML = `<div class="tk__cols"><span>الصنف</span><span class="ta-c">الكمية</span><span class="ta-e">المجموع</span></div>` + cart.lines
 					.map((l, i) => `<div class="lc${i === cart.sel ? " is-sel" : ""}${l.code === lastAdded && i === cart.sel ? " is-new" : ""}" data-i="${i}" role="option" aria-selected="${i === cart.sel}">
 						<span class="lc__n" title="${esc(l.name)}"><b>${esc(l.name)}</b><small><span class="lc__m"><span class="num">${fmt(l.price)}</span> × ${qfmt(l.qty)} ${esc(l.uom)}</span>${tags(l)}</small></span>
-						${opt}${qtyCtl(l)}<span class="lc__t num">${fmt(lt(l))}</span></div>`)
+						${qtyCtl(l)}<span class="lc__t num">${fmt(lt(l))}</span></div>`)
 					.join("");
 			} else {
 				L.innerHTML = cart.lines
 					.map((l, i) => { const it = byCode(l.code) || { code: "0", short: l.name }; return `<div class="ln${i === cart.sel ? " is-sel" : ""}${l.code === lastAdded && i === cart.sel ? " is-new" : ""}" data-i="${i}" role="option" aria-selected="${i === cart.sel}">
-						<span class="ln__pic">${pic(it)}</span>
+						<span class="ln__pic">${pic(it).replace('loading="lazy" decoding="async"', 'decoding="sync"')}</span>
 						<span class="ln__name">${esc(l.name)}</span>
 						<span class="ln__total num">${fmt(lt(l))}</span>
 						<span class="ln__meta"><span class="lc__m"><span class="num">${fmt(l.price)}</span> × ${qfmt(l.qty)} ${esc(l.uom)}</span>${tags(l)}</span>
-						<span class="ln__ctl">${opt}${qtyCtl(l)}</span>
+						<span class="ln__ctl">${qtyCtl(l)}</span>
 					</div>`; })
 					.join("");
 			}
@@ -564,11 +690,13 @@
 			if (s) s.scrollIntoView({ block: "nearest" });
 		}
 		lastAdded = null;
+		document.dispatchEvent(new CustomEvent("pos:cart", { detail: { count: count(), lines: cart.lines.length, total: total() } }));
+		renderSelbar();
 		broadcast();
 		persist();
 		const empty = !cart.lines.length, d = discAmt();
 		root.querySelector("#foot").innerHTML = `
-			<div class="tk__sums"><span>${count()} ${count() === 1 ? "قطعة" : "قطع"} · ${cart.lines.length} ${cart.lines.length === 1 ? "صنف" : "أصناف"}</span>${d ? `<span>المجموع <b class="num">${fmt(sub())}</b> · ${cart.disc.code ? "كوبون " + esc(cart.disc.code) : "خصم"} <b class="num">− ${fmt(d)}</b></span>` : ""}</div>
+			<div class="tk__sums"><span class="num">${count()} ${count() === 1 ? "قطعة" : "قطع"} · ${cart.lines.length} ${cart.lines.length === 1 ? "صنف" : "أصناف"}</span><span class="tk__sum">المجموع <b class="num">${fmt(sub())}</b></span><span class="tk__sum${d ? " is-disc" : " is-zero"}">${cart.disc && cart.disc.code ? "كوبون " + esc(cart.disc.code) : "الخصم"} <b class="num">${d ? "− " + fmt(d) : "0"}</b></span></div>
 			<div class="tk__acts">
 				<button class="tk__act" data-do="hold" ${empty ? "disabled" : ""} title="حفظ كمسودة (F9)">${ico("pause")}مسودة${kbd("F9", "kbd--on-dark")}</button>
 				<button class="tk__act" data-do="disc" ${empty ? "disabled" : ""}>${ico("tag")}خصم${kbd("F4", "kbd--on-dark")}</button>
@@ -576,23 +704,33 @@
 			</div>
 			<div class="tk__payrow">
 				<button class="pay" data-do="pay" ${empty ? "disabled" : ""}><span class="pay__l">ادفع${kbd("F8", "kbd--on-accent kbd--keep")}</span><span class="pay__r"><b class="num">${empty ? "0" : fmt(total())}</b><small>ريال</small></span></button>
-				<button class="pay-x" data-do="exact" ${empty ? "disabled" : ""} title="نقداً بالمبلغ نفسه — يُتم البيع فوراً (F12)">${ico("cash")}<span>نقداً<br>بالضبط</span></button>
+				<button class="pay-x" data-do="exact" ${empty ? "disabled" : ""} title="نقداً بالمبلغ نفسه — يُتم البيع فوراً (F12)">${ico("cash")}<span>نقداً بالضبط</span></button>
 			</div>`;
 	}
 
+	// شريط ثابت تحت السطور: تعديل السطر المختار — مكان واحد دائماً، ولا يحرّك السطور
+	function renderSelbar() {
+		const b = root && root.querySelector("#selbar");
+		if (!b) return;
+		const l = cart.lines[cart.sel];
+		b.hidden = !l;
+		b.innerHTML = l ? `<button class="ln__opt" data-opt title="تعديل السطر: الكمية والسعر والخصم والملاحظة (Alt+S)">${PEN}<span>تعديل السطر</span><small>${esc(l.name)}</small>${kbd("Alt+S")}</button>` : "";
+	}
 	let wasSel = -1; // السطر المختار قبل النقرة — نقرتان على سطر غير مختار لا تفتحان الخيارات
 	function selectLine(i) {
 		cart.sel = i;
 		root.querySelectorAll("#lines [data-i]").forEach((r) => { const on = +r.dataset.i === i; r.classList.toggle("is-sel", on); r.setAttribute("aria-selected", on); });
 		const s = root.querySelector("#lines .is-sel");
 		if (s) s.scrollIntoView({ block: "nearest" });
+		renderSelbar();
 		persist();
 	}
 	// التركيز دائماً في البحث حتى يعمل قارئ الباركود — في اللمس بدون فتح لوحة المفاتيح
 	function focus() {
 		const qi = root && root.querySelector("#q");
 		if (!qi) return;
-		if (matchMedia("(pointer: coarse)").matches && document.activeElement !== qi) qi.inputMode = "none";
+		if (POS.mobile) { if (document.activeElement !== qi) qi.inputMode = "none"; if (document.documentElement.dataset.cart === "open") return; }
+		else if (matchMedia("(pointer: coarse)").matches && document.activeElement !== qi) qi.inputMode = "none";
 		qi.focus({ preventScroll: true });
 	}
 	// بعد إغلاق أي نافذة: Chrome يُظهر الحقل مركّزاً لكنه لا يستقبل المفاتيح — نزيل التركيز ثم نعيده في الدورة التالية
@@ -683,7 +821,7 @@
 		if (cart.lines.length < 2) {
 			const snap = JSON.parse(JSON.stringify(cart));
 			newInvoice();
-			POS.toast("أُلغيت الفاتورة", "trash", { label: "تراجع", fn: () => { if (cart.lines.length) return; Object.assign(cart, snap); cart.customer = custOf(snap.customer); S.next_no--; renderTicket(); renderGrid(); } });
+			POS.toast("أُلغيت الفاتورة", "trash", { label: "تراجع", fn: () => { if (cart.lines.length) return; Object.assign(cart, snap); cart.customer = custOf(snap.customer); S.next_no--; renderTicket(); renderGrid(); focus(); } });
 			return;
 		}
 		confirmBox(`إلغاء الفاتورة ${esc(cart.no)}`, `${cart.lines.length} أصناف بمبلغ <b class="num">${fmt(total())}</b> ريال. تُحذف كل السطور.`, "نعم، ألغِ الفاتورة", () => { newInvoice(); POS.toast("أُلغيت الفاتورة", "trash"); });
@@ -868,8 +1006,9 @@
 			(e) => {
 				if (e.key === "Enter" && e.target.id !== "ln-note") { e.preventDefault(); save(); return true; }
 				if (e.target.id === "ln-note" || e.ctrlKey || e.metaKey) return false;
-				// P: السعر · U: تبديل الوحدة · ← → على أزرار الوحدة
+				// P: السعر · D: الخصم · U: تبديل الوحدة · ← → على أزرار الوحدة
 				if ((e.code === "KeyP" || /^[pPح]$/.test(e.key)) && d.querySelector("#ln-price")) { e.preventDefault(); const p = d.querySelector("#ln-price"); p.focus(); p.select(); return true; }
+				if ((e.code === "KeyD" || /^[dDي]$/.test(e.key)) && d.querySelector("#ln-disc")) { e.preventDefault(); const x = d.querySelector("#ln-disc"); x.focus(); x.select(); return true; }
 				if (e.code === "KeyU" || /^[uUع]$/.test(e.key)) { e.preventDefault(); cycleUom(1); return true; }
 				if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.target.dataset && e.target.dataset.u) { e.preventDefault(); cycleUom(e.key === "ArrowLeft" ? 1 : -1); return true; }
 				return false;
@@ -893,7 +1032,7 @@
 					: f("سعر الوحدة", `<div class="ln2-ro"><span class="num">${fmt(st.price)}</span><small>ريال</small></div>`))
 				+ (uoms ? f("الوحدة", `<div class="ln2-uoms" id="ln-uom" role="radiogroup">${uoms.map((u) => `<button role="radio" aria-checked="${st.uom === u.uom}" data-u="${esc(u.uom)}" class="${st.uom === u.uom ? "is-on" : ""}"><b>${esc(u.uom)}${u.factor > 1 ? ` <small class="num">${u.factor} ${esc(uoms[0].uom)}</small>` : ""}</b><span class="num">${fmt(u.price)}</span></button>`).join("")}</div>`, "U", true) : "")
 				+ (ITEM_DISC()
-					? f("الخصم", `<label class="field ln2-in"><input id="ln-disc" class="num" inputmode="decimal" value="${st.disc || ""}" placeholder="0" aria-label="خصم السطر بالنسبة"><small>٪</small></label>`, MAX_DISC() ? `حتى <span class="num">${MAX_DISC()}</span>٪` : "")
+					? f("الخصم", `<label class="field ln2-in"><input id="ln-disc" class="num" inputmode="decimal" value="${st.disc || ""}" placeholder="0" aria-label="خصم السطر بالنسبة"><small>٪</small></label>`, MAX_DISC() ? `حتى <span class="num">${MAX_DISC()}</span>٪ · D` : "D")
 						+ f("قيمة الخصم", `<div class="ln2-ro"><span class="num" id="ln-damt">0</span><small>ريال</small></div>`)
 					: "")
 				+ f("ملاحظة", `<label class="field ln2-in"><input id="ln-note" value="${esc(st.note)}" placeholder="مثلاً: بدون كيس، تغليف هدية"></label>`, "", true);

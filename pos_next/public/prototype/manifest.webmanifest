@@ -1,0 +1,2 @@
+{ "name": "نقطة البيع", "short_name": "نقطة البيع", "lang": "ar", "dir": "rtl", "display": "standalone", "start_url": "index.html", "scope": "./", "theme_color": "#0b4f4a", "background_color": "#eef2f0",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

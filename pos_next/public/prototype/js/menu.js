@@ -14,7 +14,7 @@
 		const unsent = (st ? st.unsent : 0) + (S.pending || 0);
 		const failed = st ? st.sync.failed.length : 0;
 		const held = safe(() => POS.heldStore().length, (D.held || []).length);
-		return [
+		const all = [
 			{ group: "البيع" },
 			{ go: "sale", icon: "cart", title: "البيع", sub: "فاتورة جديدة ومسح الأصناف", hot: "F1" },
 			{ go: "held", icon: "pause", title: "المسودات", sub: held ? `${held} مسودة محفوظة` : "لا توجد مسودات", badge: held || "", hot: "F10" },
@@ -22,9 +22,11 @@
 			{ group: "الوردية" },
 			{ go: "shift", icon: "cash", title: "إغلاق الوردية", sub: "ملخص الوردية والعد والإغلاق", hot: "F7" },
 			{ group: "النظام" },
-			{ go: "sync", icon: "sync", title: "مركز المزامنة", sub: !S.online ? "بدون نت — الفواتير محفوظة على الجهاز" : failed ? `${failed} فشل إرسالها` : unsent ? `${unsent} تنتظر الإرسال` : "كل شيء مُرسل", badge: failed || unsent || "", tone: failed ? "dg" : unsent ? "wn" : "", hot: "" },
+			{ go: "sync", icon: "sync", title: "مركز المزامنة", sub: !S.online ? "بدون نت — الفواتير محفوظة على الجهاز" : failed ? `${failed} لم تُرسل — افتح لإعادة الإرسال` : unsent ? `${unsent} تنتظر الإرسال` : "كل شيء مُرسل", badge: failed || unsent || "", tone: failed ? "dg" : unsent ? "wn" : "", hot: "" },
 			{ go: "settings", icon: "gear", title: "الإعدادات", sub: "ملف نقطة البيع و POS Settings", hot: "" },
 		];
+		// في الجوال: البيع والمسودات والفواتير والوردية في الشريط السفلي، فلا تتكرر هنا
+		return POS.mobile ? all.filter((x) => x.go === "sync" || x.go === "settings") : all;
 	};
 
 	let open = false, hl = 0, opener = null;
@@ -43,7 +45,7 @@
 				<header class="mn__head">
 					<span class="top__mark">${ico("store", "md")}</span>
 					<div class="mn__who"><b>${esc(D.store)}</b><small>صندوق <span class="num">${esc(D.terminal)}</span> · ${esc(D.cashier.name)}</small></div>
-					<button class="btn btn--ghost btn--icon btn--sm" data-close aria-label="إغلاق">${ico("x")}</button>
+					<button class="btn btn--ghost btn--icon" data-close aria-label="إغلاق القائمة (Esc)" title="إغلاق (Esc)">${ico("x")}</button>
 				</header>
 				<nav class="mn__list">
 					${list.map((x) => {
@@ -54,14 +56,14 @@
 							<span class="mn__ic">${ico(x.icon)}</span>
 							<span class="mn__t"><b>${x.title}</b><small>${x.sub}</small></span>
 							<span class="mn__bc">${x.badge !== "" && x.badge != null ? `<span class="mn__badge num${x.tone ? " is-" + x.tone : ""}">${x.badge}</span>` : ""}</span>
-							<span class="mn__k">${x.hot ? `<kbd class="kbd">${x.hot}</kbd>` : ""}</span>
+							<span class="mn__k num" title="${x.hot ? "اختصار من أي شاشة" : ""}">${x.hot || ""}</span>
 							<span class="mn__n"><kbd class="kbd">${i + 1}</kbd></span>
 						</button>`;
 					}).join("")}
 				</nav>
 				<footer class="mn__foot">
-					<button class="btn btn--sm btn--ghost" data-act="lock">${ico("lock")}<span>قفل الشاشة</span>${POS.kbd("Ctrl+L")}</button>
-					<button class="btn btn--sm btn--ghost" data-act="logout">${ico("logout")}<span>تبديل الكاشير</span></button>
+					<button class="btn btn--ghost" data-act="lock">${ico("lock")}<span>قفل الشاشة</span>${POS.kbd("Ctrl+L")}</button>
+					<button class="btn btn--ghost" data-act="logout">${ico("logout")}<span>تبديل الكاشير</span></button>
 				</footer>
 			</aside>`;
 		box._acts = acts;
@@ -133,13 +135,5 @@
 		const go0 = POS.go.bind(POS);
 		POS.go = function (k) { go0(k); setTitle(); };
 		setTimeout(setTitle, 0);
-		// شارة على زر القائمة إذا فيه فواتير فاشلة أو منتظرة
-		const dot = () => {
-			const st = safe(() => POS.invoiceStore(), null), b = document.getElementById("menuBtn"); if (!b) return;
-			const f = st ? st.sync.failed.length : 0, w = (st ? st.sync.waiting.length : 0) + (S.pending || 0);
-			b.dataset.dot = f ? "dg" : w ? "wn" : "";
-		};
-		["pos:invoices", "pos:synced"].forEach((ev) => document.addEventListener(ev, dot));
-		setTimeout(dot, 50);
 	});
 })();

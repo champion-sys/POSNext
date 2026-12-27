@@ -60,7 +60,7 @@
 }
 /* اللمس: أزرار الصف بارتفاع ctl-h */
 [data-density="comfortable"] .held-row__acts .btn { block-size: var(--sanad-ctl-h); min-inline-size: var(--sanad-ctl-h); }
-[data-density="comfortable"] .held-note-btn { block-size: var(--sanad-ctl-h-sm); padding-inline: var(--sanad-gap-sm); margin-block: calc(var(--sanad-gap-sm) * -1); }
+[data-density="comfortable"] .held-note-btn { block-size: var(--sanad-ctl-h); padding-inline: var(--sanad-gap-sm); margin-block: calc(var(--sanad-gap-sm) * -1); }
 [data-density="comfortable"] .held-note-in { block-size: var(--sanad-ctl-h-sm); }
 .held-row__id, .held-row__who, .held-row__total { display: flex; flex-direction: column; min-inline-size: 0; line-height: var(--sanad-lh-tight); gap: var(--sanad-gap-2xs); }
 .held-row__id b { font-size: var(--sanad-fs-sm); font-weight: 600; }
@@ -148,7 +148,7 @@
 .shift-step__in::placeholder { color: var(--wa-ink-4); font-weight: 400; }
 
 .shift-total {
-	display: grid; grid-template-columns: repeat(3, minmax(0, auto)); align-items: end; justify-content: space-between;
+	display: grid; grid-template-columns: repeat(3, minmax(0, auto)); align-items: start; justify-content: space-between;
 	gap: var(--sanad-gap-md) var(--sanad-gap-2xl); flex: none;
 	padding: var(--sanad-panel-pad); border-block-start: 1px solid var(--wa-border); background: var(--wa-bg);
 	border-end-start-radius: var(--sanad-card-radius); border-end-end-radius: var(--sanad-card-radius);
@@ -164,7 +164,7 @@
 }
 .shift-diff { block-size: var(--sanad-ctl-h-sm); padding-inline: var(--sanad-gap-md); font-size: var(--sanad-fs-md); }
 .shift-fig--diff small { font-size: var(--sanad-fs-xs); color: var(--wa-ink-3); }
-.shift-done { justify-self: end; }
+.shift-done { justify-self: end; align-self: center; }
 .shift-reason { grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--sanad-gap-xs); }
 .shift-reason[hidden] { display: none; }
 .shift-reason label { font-size: var(--sanad-fs-sm); font-weight: 600; display: flex; align-items: center; gap: var(--sanad-gap-sm); }
@@ -172,8 +172,17 @@
 .shift-expl { grid-column: 1 / -1; margin: 0; font-size: var(--sanad-fs-xs); color: var(--wa-ink-4); }
 
 /* العمود الجانبي */
-.shift-side { display: grid; grid-template-rows: minmax(0, 1fr) auto; align-content: stretch; gap: var(--pos-gutter); min-block-size: 0; }
-.shift-side > .shift-close { align-self: stretch; }
+/* العمود الجانبي: لوحة واحدة — الجدول ثم «قبل الإغلاق» يمرّران معاً، والأزرار في تذييل ثابت مثل تذييل العدّ */
+.shift-side { display: flex; flex-direction: column; min-block-size: 0; }
+.shift-side > .panel { flex: 1; min-block-size: 0; overflow: hidden; }
+.shift-side__body {
+	flex: 1; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+	display: flex; flex-direction: column;
+}
+.shift-sec {
+	margin: 0; padding: var(--sanad-gap-lg) var(--sanad-panel-pad) var(--sanad-gap-xs);
+	font-size: var(--sanad-fs-xs); font-weight: 600; color: var(--wa-ink-3);
+}
 .shift-sum { min-block-size: 0; overflow: hidden; }
 .shift-sum__body {
 	flex: 1; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain;
@@ -200,13 +209,14 @@
 /* قائمة «قبل الإغلاق»: النص في البداية، ثم الزر، ثم الشارة في عمود ثابت عند النهاية */
 .shift-checks { list-style: none; margin: 0; padding: 0 var(--sanad-panel-pad); display: flex; flex-direction: column; }
 .shift-check {
-	display: grid; grid-template-columns: minmax(0, 1fr) auto 7.5rem; grid-template-areas: "txt act badge";
+	display: grid; grid-template-columns: minmax(0, 1fr) auto 7rem; grid-template-areas: "txt act badge";
 	align-items: center; column-gap: var(--sanad-gap-md);
 	min-block-size: var(--sanad-row-h); padding: var(--sanad-gap-xs) var(--sanad-gap-sm); margin-inline: calc(var(--sanad-gap-sm) * -1);
 	border-block-end: 1px solid var(--wa-border); border-radius: var(--sanad-radius);
 }
 .shift-check:last-child { border-block-end: 0; }
-.shift-check .badge { grid-area: badge; justify-self: stretch; justify-content: center; }
+.shift-check__act { white-space: nowrap; }
+.shift-check .badge { grid-area: badge; justify-self: end; }
 .shift-check__txt { grid-area: txt; display: flex; flex-direction: column; gap: var(--sanad-gap-2xs); min-inline-size: 0; line-height: var(--sanad-lh-tight); }
 .shift-check__txt b { font-size: var(--sanad-fs-sm); font-weight: 600; }
 .shift-check__txt small { font-size: var(--sanad-fs-xs); color: var(--wa-ink-3); }
@@ -215,18 +225,22 @@
 @keyframes shift-pulse { 0%, 100% { background: transparent; box-shadow: none; } 35% { background: var(--wa-wn-s); box-shadow: inset 0 0 0 1px var(--wa-wn-sb); } }
 .shift-acts__main[aria-disabled="true"] { opacity: 0.55; }
 
-.shift-acts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: stretch; gap: var(--sanad-gap-sm); margin-block-start: auto; padding: var(--sanad-gap-md) var(--sanad-panel-pad) var(--sanad-panel-pad); }
+.shift-acts {
+	display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); align-items: stretch; gap: var(--sanad-gap-sm); flex: none;
+	padding: var(--sanad-panel-pad); border-block-start: 1px solid var(--wa-border); background: var(--wa-bg);
+	border-end-start-radius: var(--sanad-card-radius); border-end-end-radius: var(--sanad-card-radius);
+}
 .shift-acts--one { grid-template-columns: minmax(0, 1fr); }
 .shift-acts .btn { inline-size: 100%; min-inline-size: 0; block-size: var(--sanad-ctl-h-lg); padding-inline: var(--sanad-gap-md); font-size: var(--sanad-fs); }
 .shift-acts .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* جدول طرق الدفع: POS Opening Shift / POS Closing Shift */
 .shift-modes { min-block-size: 0; overflow: hidden; }
-.shift-mt { display: flex; flex-direction: column; flex: 1; min-block-size: 0; overflow-y: auto; padding-inline: var(--sanad-panel-pad); }
+.shift-mt { display: flex; flex-direction: column; flex: none; padding-inline: var(--sanad-panel-pad); }
 .shift-mt__r {
 	display: grid; align-items: center; gap: var(--sanad-gap-md);
 	grid-template-columns: minmax(5.5rem, 1.1fr) minmax(0, 0.9fr) minmax(0, 0.9fr) minmax(0, 1.3fr) minmax(0, 0.9fr);
-	min-block-size: calc(var(--sanad-ctl-h) + var(--sanad-gap-sm)); border-block-end: 1px solid var(--wa-border); font-size: var(--sanad-fs-sm);
+	min-block-size: var(--sanad-row-h); border-block-end: 1px solid var(--wa-border); font-size: var(--sanad-fs-sm);
 }
 .shift-mt__r > span:not(:first-child) { display: flex; align-items: center; justify-content: flex-end; text-align: end; min-inline-size: 0; }
 .shift-mt--open .shift-mt__r { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -240,28 +254,32 @@
 .shift-mt [data-cl] { gap: var(--sanad-gap-xs); }
 .shift-mt small { font-size: var(--sanad-fs-xs); color: var(--wa-ink-4); white-space: nowrap; }
 .shift-mt__cash { font-weight: 700; }
-.shift-mt [data-cl]:has(.shift-mt__cash), .shift-mt--open .shift-mt__r > span:last-child:has(.shift-mt__cash) {
-	inline-size: 100%; max-inline-size: 8rem; justify-self: end; justify-content: space-between; flex-direction: row-reverse;
-	block-size: var(--sanad-ctl-h); padding-inline: var(--sanad-gap-sm);
-	border: 1px solid var(--wa-border); border-radius: var(--sanad-radius-sm); background: var(--wa-bg);
+.shift-mt [data-cl] { justify-content: flex-end; }
+.shift-mt__box, .shift-mt__in { inline-size: 100%; max-inline-size: 8rem; block-size: calc(var(--sanad-row-h) - var(--sanad-gap-sm)); }
+/* النقد: قيمة للقراءة فقط بمقاس الحقل نفسه — التسمية في البداية والرقم عند النهاية مثل أرقام الحقول */
+.shift-mt__box {
+	display: flex; align-items: center; justify-content: space-between; gap: var(--sanad-gap-xs);
+	padding-inline: var(--sanad-gap-sm); border: 1px solid var(--wa-border); border-radius: var(--sanad-radius-sm); background: var(--wa-bg);
 }
-.shift-mt [data-cl]:has(.shift-mt__cash) { margin-inline-start: auto; }
 .shift-mt__in {
-	inline-size: 100%; max-inline-size: 8rem; block-size: var(--sanad-ctl-h); padding-inline: var(--sanad-gap-sm);
+	padding-inline: var(--sanad-gap-sm);
 	border: 1px solid var(--wa-border-2); border-radius: var(--sanad-radius-sm); background: var(--wa-surface);
-	font: inherit; font-weight: 600; text-align: end; direction: ltr; color: var(--wa-ink); outline: 0; -moz-appearance: textfield;
+	font: inherit; font-weight: 600; text-align: left; direction: ltr; color: var(--wa-ink); outline: 0; -moz-appearance: textfield;
 }
 .shift-mt__in::-webkit-outer-spin-button, .shift-mt__in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .shift-mt__in::placeholder { color: var(--wa-ink-4); font-weight: 400; }
 .shift-mt__in:focus { border-color: var(--wa-pri); box-shadow: 0 0 0 3px var(--wa-pri-s); }
-.shift-close[aria-label] .shift-checks { padding-block-start: var(--sanad-gap-xs); }
-.shift-mt__lock { display: inline-flex; align-items: center; color: var(--wa-ink-4); }
+/* عدّ أعمى: قفل واحد بجانب عنوان «المتوقع» والخانات نقاط باهتة */
+.shift-mt__eh { gap: var(--sanad-gap-xs); }
+.shift-mt__lock { display: none; align-items: center; color: var(--wa-ink-4); }
+.shift-mt.is-blind .shift-mt__lock { display: inline-flex; }
+.shift-mt__blind { color: var(--wa-ink-4); font-weight: 400; letter-spacing: 1px; }
 .shift-mt__d { font-weight: 600; }
 .shift-mt__d.is-ok { color: var(--wa-ok-i, var(--wa-pri)); }
 .shift-mt__d.is-nf { color: var(--wa-nf-i); }
 .shift-mt__d.is-dg { color: var(--wa-dg-i); }
 .shift-mt--dlg { padding-inline: 0; overflow: visible; }
-.shift-modes .shift-reason { padding: var(--sanad-gap-md) var(--sanad-panel-pad) var(--sanad-panel-pad); }
+.shift-modes .shift-reason { padding: var(--sanad-gap-md) var(--sanad-panel-pad) 0; }
 .shift-reason .field { block-size: var(--sanad-ctl-h); }
 .shift-last { display: flex; align-items: center; gap: var(--sanad-gap-xs); margin: 0; padding: var(--sanad-gap-sm) var(--sanad-panel-pad); font-size: var(--sanad-fs-xs); color: var(--wa-ink-3); }
 .shift-zsub--top { margin: 0; }
@@ -340,3 +358,40 @@
 .held-dlg .dlg__foot, #zDlg .dlg__foot { flex: none; justify-content: flex-end; padding: var(--sanad-gap-md) var(--sanad-panel-pad); }
 .held-dlg .dlg__foot .btn--danger, #zDlg .dlg__foot .btn--pri { min-inline-size: 160px; }
 .shift { block-size: calc(100dvh - var(--pos-top-h)); grid-template-rows: minmax(0, 1fr); max-block-size: none; }
+
+/* ===== سهولة الاستعمال (Pass 2): أهداف لمس واضحة ومقاسات موحّدة ===== */
+/* أزرار ± في العدّ (وفي نافذة المرتجع): 32 على الأقل بالكيبورد، 44 على الأقل باللمس */
+[data-density="compact"] { --sh-step: var(--pos-step); }
+[data-density="comfortable"] { --sh-step: max(var(--pos-step), var(--sanad-ctl-h)); }
+.shift-step__btn { inline-size: var(--sh-step); block-size: var(--sh-step); }
+.shift-step__in { inline-size: calc(var(--sh-step) * 2); block-size: var(--sh-step); }
+.inv-step .shift-step__in { inline-size: calc(var(--sh-step) * 1.5); }
+.shift-rows { grid-auto-rows: minmax(var(--sanad-row-h), calc(var(--sanad-row-h) * 1.33)); }
+.shift-row { min-block-size: max(var(--sanad-row-h), calc(var(--sh-step) + var(--sanad-gap-sm) * 2)); }
+
+/* «نفس رصيد آخر إغلاق»: أسرع طريق لفتح الوردية — بحجم زر عادي */
+#lastBtn { block-size: var(--sanad-ctl-h); font-size: var(--sanad-fs-sm); }
+
+/* اللمس: كل زر صغير في الشاشتين ونوافذهما بارتفاع ctl-h (44) */
+[data-density="comfortable"] :is(.shift, .held, #zDlg, .held-dlg) .btn--sm { block-size: var(--sanad-ctl-h); }
+[data-density="comfortable"] .held-synclink { block-size: var(--sanad-ctl-h); }
+
+/* المسودات: أزرار الصف بحجم ctl-h في الوضعين (أكمِلها + حذف) */
+.held-row__acts .btn { block-size: var(--sanad-ctl-h); min-inline-size: var(--sanad-ctl-h); }
+.held-row__acts .btn:not(.btn--icon) { min-inline-size: 7rem; }
+/* «أضف ملاحظة / عدّل»: هدف أكبر بدون أن يطول الصف */
+.held-note-btn { block-size: var(--sanad-ctl-h-sm); padding-inline: var(--sanad-gap-sm); margin-block: calc((var(--sanad-ctl-h-sm) - 1.25em) / -2); }
+.held-note-in { block-size: var(--sanad-ctl-h-sm); font-size: var(--sanad-fs-sm); }
+.held-dlg__body p { font-size: var(--sanad-fs); line-height: 1.7; }
+
+/* بعد الإغلاق: المبلغ الذي يُسلَّم هو أوضح شيء في النافذة */
+.shift-donez { max-inline-size: none; }
+.shift-hand {
+	display: flex; align-items: baseline; justify-content: space-between; gap: var(--sanad-gap-md); align-self: stretch;
+	padding: var(--sanad-gap-md) var(--sanad-gap-lg); border: 1px solid var(--wa-border); border-radius: var(--sanad-radius); background: var(--wa-bg);
+}
+.shift-hand > span { font-size: var(--sanad-fs-sm); font-weight: 600; color: var(--wa-ink-2); }
+.shift-hand b { font-size: var(--sanad-fs-2xl); font-weight: 700; line-height: var(--sanad-lh-tight); }
+.shift-hand small { font-size: var(--sanad-fs-xs); color: var(--wa-ink-3); margin-inline-start: var(--sanad-gap-xs); }
+#zDlg:has(.shift-donez) { inline-size: min(560px, calc(100vw - 24px)); }
+[data-density="comfortable"] .held-note-btn { block-size: var(--sanad-ctl-h); margin-block: calc((var(--sanad-ctl-h) - 1.25em) / -2); }

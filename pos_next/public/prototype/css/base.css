@@ -49,30 +49,51 @@
 
 /* الكثافة: compact للكاشير بالكيبورد، comfortable لشاشات اللمس */
 [data-density="compact"] {
-	--sanad-gap-2xs: 2px; --sanad-gap-xs: 4px; --sanad-gap-sm: 8px; --sanad-gap-md: 12px;
-	--sanad-gap-lg: 16px; --sanad-gap-xl: 20px; --sanad-gap-2xl: 24px;
-	--sanad-fs-2xs: 12px; --sanad-fs-xs: 12px; --sanad-fs-sm: 13px; --sanad-fs: 14px;
-	--sanad-fs-md: 16px; --sanad-fs-lg: 20px; --sanad-fs-xl: 24px; --sanad-fs-2xl: 32px;
-	--sanad-lh: 1.5; --sanad-lh-tight: 1.25;
-	--sanad-ico-xs: 12px; --sanad-ico-sm: 16px; --sanad-ico: 20px; --sanad-ico-lg: 24px;
-	--sanad-ctl-h-xs: 24px; --sanad-ctl-h-sm: 30px; --sanad-ctl-h: 36px; --sanad-ctl-h-lg: 44px;
-	--sanad-ctl-px: 12px; --sanad-row-h: 44px;
-	--sanad-card-pad: 10px; --sanad-panel-pad: 14px;
+	/* قيم snd_ui › _density › dense حرفياً (الهوامش والأزرار والصفوف). أحجام الخط تبقى أكبر درجة لتُقرأ من بعيد */
+	--sanad-gap-2xs: 2px; --sanad-gap-xs: 2px; --sanad-gap-sm: 4px; --sanad-gap-md: 8px;
+	--sanad-gap-lg: 12px; --sanad-gap-xl: 16px; --sanad-gap-2xl: 20px;
+	--sanad-fs-2xs: 11px; --sanad-fs-xs: 12px; --sanad-fs-sm: 13px; --sanad-fs: 14px;
+	--sanad-fs-md: 15px; --sanad-fs-lg: 16px; --sanad-fs-xl: 20px; --sanad-fs-2xl: 24px;
+	--sanad-lh: 1.4; --sanad-lh-tight: 1.2;
+	--sanad-ico-xs: 12px; --sanad-ico-sm: 16px; --sanad-ico: 16px; --sanad-ico-lg: 20px;
+	--sanad-ctl-h-xs: 20px; --sanad-ctl-h-sm: 24px; --sanad-ctl-h: 28px; --sanad-ctl-h-lg: 32px;
+	--sanad-ctl-px: 8px; --sanad-row-h: 28px;
+	--sanad-card-pad: 12px; --sanad-panel-pad: 12px;
 	--sanad-radius-sm: 2px; --sanad-radius: 2px; --sanad-radius-lg: 2px; --sanad-card-radius: 2px;
-	--pos-tile-h: 80px; --pos-step: 28px; --pos-key: 44px; --pos-gutter: 8px; --pos-top-h: 48px;
+	--pos-tile-h: 64px; --pos-step: 24px; --pos-key: 36px; --pos-gutter: 4px; --pos-top-h: 36px;
+	--pos-card-w: 140px; --pos-card-h: 160px; --pos-card-img: 92px;
 }
 [data-density="comfortable"] {
-	--sanad-gap-2xs: 2px; --sanad-gap-xs: 4px; --sanad-gap-sm: 8px; --sanad-gap-md: 12px;
-	--sanad-gap-lg: 16px; --sanad-gap-xl: 24px; --sanad-gap-2xl: 32px;
+	/* اللمس: هوامش dense نفسها، والأزرار 44 لتناسب الإصبع */
+	--sanad-gap-2xs: 2px; --sanad-gap-xs: 2px; --sanad-gap-sm: 4px; --sanad-gap-md: 8px;
+	--sanad-gap-lg: 12px; --sanad-gap-xl: 16px; --sanad-gap-2xl: 20px;
 	--sanad-fs-2xs: 12px; --sanad-fs-xs: 12px; --sanad-fs-sm: 14px; --sanad-fs: 15px;
 	--sanad-fs-md: 17px; --sanad-fs-lg: 19px; --sanad-fs-xl: 24px; --sanad-fs-2xl: 28px;
-	--sanad-lh: 1.5; --sanad-lh-tight: 1.25;
+	--sanad-lh: 1.4; --sanad-lh-tight: 1.2;
 	--sanad-ico-xs: 12px; --sanad-ico-sm: 18px; --sanad-ico: 20px; --sanad-ico-lg: 24px;
-	--sanad-ctl-h-xs: 28px; --sanad-ctl-h-sm: 38px; --sanad-ctl-h: 44px; --sanad-ctl-h-lg: 52px;
-	--sanad-ctl-px: 14px; --sanad-row-h: 56px;
-	--sanad-card-pad: 12px; --sanad-panel-pad: 16px;
+	--sanad-ctl-h-xs: 28px; --sanad-ctl-h-sm: 38px; --sanad-ctl-h: 44px; --sanad-ctl-h-lg: 48px;
+	--sanad-ctl-px: 12px; --sanad-row-h: 48px;
+	--sanad-card-pad: 12px; --sanad-panel-pad: 12px;
 	--sanad-radius-sm: 2px; --sanad-radius: 2px; --sanad-radius-lg: 2px; --sanad-card-radius: 2px;
-	--pos-tile-h: 100px; --pos-step: 40px; --pos-key: 56px; --pos-gutter: 10px; --pos-top-h: 52px;
+	--pos-tile-h: 88px; --pos-step: 44px; --pos-key: 52px; --pos-gutter: 4px; --pos-top-h: 48px;
+	--pos-card-w: 160px; --pos-card-h: 196px; --pos-card-img: 120px;
+}
+/* زر الهوامش (مضغوط / مريح): «مضغوط» = dense أعلاه، و«مريح» = فراغات وأزرار comfortable في snd_ui.
+   مستقل عن وضع اللمس: في اللمس تتغير الفراغات فقط وتبقى الأزرار 44 */
+[data-spacing="cozy"] {
+	--sanad-gap-xs: 4px; --sanad-gap-sm: 8px; --sanad-gap-md: 12px; --sanad-gap-lg: 16px; --sanad-gap-xl: 24px; --sanad-gap-2xl: 32px;
+	--sanad-lh: 1.5; --sanad-lh-tight: 1.25; --sanad-ctl-px: 12px;
+	--sanad-card-pad: 16px; --sanad-panel-pad: 16px; --pos-gutter: 8px;
+}
+[data-spacing="cozy"][data-density="compact"] {
+	--sanad-gap-xl: 20px; --sanad-gap-2xl: 24px;
+	--sanad-ctl-h-xs: 24px; --sanad-ctl-h-sm: 32px; --sanad-ctl-h: 36px; --sanad-ctl-h-lg: 44px; --sanad-row-h: 44px;
+	--pos-tile-h: 80px; --pos-step: 32px; --pos-key: 44px; --pos-top-h: 48px;
+	--pos-card-w: 150px; --pos-card-h: 188px; --pos-card-img: 104px;
+}
+[data-spacing="cozy"][data-density="comfortable"] {
+	--sanad-ctl-h-lg: 52px; --sanad-row-h: 56px; --pos-tile-h: 100px; --pos-key: 56px; --pos-top-h: 52px;
+	--pos-card-w: 176px; --pos-card-h: 216px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -138,6 +159,9 @@ button { cursor: pointer; }
 .btn--danger:hover { background: var(--wa-dg-s); }
 .btn--icon { inline-size: var(--sanad-ctl-h); padding: 0; }
 .btn--sm.btn--icon { inline-size: var(--sanad-ctl-h-sm); }
+/* وضع اللمس: كل زر يُلمس لا يقل عن 44px، حتى الصغير وزر الأيقونة */
+[data-density="comfortable"] .btn--sm { block-size: var(--sanad-ctl-h); }
+[data-density="comfortable"] .btn--sm.btn--icon { inline-size: var(--sanad-ctl-h); }
 
 /* حقل الإدخال */
 .field {
