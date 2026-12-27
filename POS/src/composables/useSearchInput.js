@@ -46,10 +46,11 @@ export function useSearchInput({ itemStore, onItemFound, showWarning, isAnyDialo
 
 	function focusSearchInput() {
 		nextTick(() => {
-			if (searchInputRef.value) {
-				searchInputRef.value.focus()
-				searchInputRef.value.select()
-			}
+			const input = searchInputRef.value
+			// Already focused: the text is the next scan arriving; selecting it would lose digits
+			if (!input || document.activeElement === input) return
+			input.focus()
+			input.select()
 		})
 	}
 

@@ -1,255 +1,184 @@
 <template>
-	<div
-		class="bg-white border-b border-gray-300 sticky top-0 z-[200]"
-	>
-		<div class="flex py-0 h-[40px] items-stretch">
-			<!-- Main Header Content -->
-			<div class="flex-1 flex justify-between items-stretch gap-0 pe-0">
-				<!-- Left Side: Brand Info -->
-				<div class="flex items-stretch gap-0 min-w-0 flex-1 overflow-hidden">
-					<!-- Profile Name -->
-					<div class="hidden sm:flex items-stretch flex-shrink-0">
-						<StatusBadge
-							v-if="profileName"
-							variant="gray"
-							size="xs"
-							icon="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-							:text="profileName"
-							class="!h-full !border-y-0 !border-e !border-s-0 border-gray-300 flex items-center"
-						/>
-					</div>
+	<header class="top">
+		<button
+			v-if="hasOpenShift"
+			type="button"
+			class="mnb"
+			aria-haspopup="dialog"
+			:aria-expanded="menuOpen"
+			:title="`${__('Main menu')} (Ctrl+M)`"
+			@click="$emit('menu-click')"
+		>
+			<WaIcon name="menu" /><span>{{ __("Main menu") }}</span>
+		</button>
 
-					<!-- Time and Shift Duration - Compact on mobile -->
-					<div class="hidden lg:flex items-stretch flex-shrink-0">
-						<!-- Current Time -->
-						<StatusBadge
-							variant="gray"
-							size="xs"
-							:icon="timeIcon"
-							:text="currentTime"
-							class="!h-full !border-y-0 !border-e !border-s-0 border-gray-300 flex items-center"
-						/>
+		<div class="top__brand">
+			<span class="top__mark"><WaIcon name="store" size="md" /></span>
+			<span class="top__titles">
+				<b>{{ profileName || __("POS Next") }}</b>
+				<small :title="shiftDuration || undefined">
+					<span class="num">{{ clock }}</span>
+					<template v-if="hasOpenShift && shiftDuration"> · {{ __("Shift open for {0}", [shortDuration]) }}</template>
+				</small>
+			</span>
+		</div>
 
-						<!-- Shift Duration -->
-						<StatusBadge
-							v-if="hasOpenShift && shiftDuration"
-							variant="gray"
-							size="xs"
-							:icon="shiftIcon"
-							:label="__('Shift Open:')"
-							:value="shiftDuration"
-							class="!h-full !border-y-0 !border-e !border-s-0 border-gray-300 flex items-center"
-						/>
-					</div>
+		<!-- Every other screen shows its title in its own head -->
+		<span v-if="hasOpenShift && screen === 'sale'" class="scr">
+			<WaIcon name="cart" /><span>{{ __("Sales screen") }}</span>
+			<kbd class="kbd">F1</kbd>
+		</span>
 
-					<!-- Mobile Time Display - Very compact -->
-					<div class="flex lg:hidden items-center text-[10px] text-gray-600 font-medium flex-shrink-0 ms-1">
-						<span class="hidden xs:inline whitespace-nowrap">{{ currentTime }}</span>
-					</div>
-				</div>
+		<div class="top__end">
+			<div v-if="!disableOfflineMode" class="top__grp">
+				<button
+					type="button"
+					class="net"
+					:class="net.state"
+					:title="isOffline ? __('Offline ({0} pending)', [pendingInvoicesCount]) : __('Online - Click to sync')"
+					:aria-label="isOffline ? __('Offline mode active') : __('Online mode active')"
+					@click="$emit('sync-click')"
+				>
+					<WaIcon :name="net.icon" />
+					<span class="net__txt"><b>{{ net.label }}</b><small v-if="net.sub">{{ net.sub }}</small></span>
+				</button>
+				<button
+					v-if="pendingInvoicesCount > 0 && !isSyncing"
+					type="button"
+					class="net-q is-wn"
+					:title="__('Offline Invoices')"
+					@click="$emit('sync-click')"
+				>
+					<WaIcon name="clock" /><span class="num">{{ __("{0} waiting", [pendingInvoicesCount]) }}</span>
+				</button>
+			</div>
+			<span class="top__sep" aria-hidden="true"></span>
 
-				<!-- Right Side: Controls -->
-				<div class="flex items-stretch flex-shrink-0">
-					<!-- WiFi/Offline Status -->
+			<div class="top__grp">
+				<button
+					type="button"
+					class="btn btn--ghost btn--sm top__b"
+					:class="{ 'is-busy': isRefreshing }"
+					:title="isRefreshing ? __('Refreshing...') : __('Refresh items and customers')"
+					:aria-label="isRefreshing ? __('Refreshing...') : __('Refresh items and customers')"
+					@click="$emit('refresh-click')"
+				>
+					<WaIcon name="sync" />
+				</button>
+
+				<div ref="cacheRef" class="top-pop-w" @focusout="onCacheFocusOut">
 					<button
-						v-if="!disableOfflineMode"
-						@click="$emit('sync-click')"
-						:class="[
-							'px-3 hover:bg-gray-150 active:bg-gray-200 rounded-none border-y-0 border-e-0 border-s border-gray-300 transition-colors relative group touch-manipulation text-gray-600 hover:text-gray-900 h-full flex items-center justify-center',
-							isSyncing ? 'animate-pulse' : ''
-						]"
-						:title="isOffline ? __('Offline ({0} pending)', [pendingInvoicesCount]) : __('Online - Click to sync')"
-						:aria-label="isOffline ? __('Offline mode active') : __('Online mode active')"
+						type="button"
+						class="btn btn--ghost btn--sm top__b top__cache"
+						:class="cacheState"
+						:title="getCacheAriaLabel()"
+						:aria-label="getCacheAriaLabel()"
+						:aria-expanded="showCacheTooltip"
+						@click="showCacheTooltip = !showCacheTooltip"
+						@keydown.esc.stop="showCacheTooltip = false"
 					>
-						<svg
-							v-if="!isOffline"
-							class="w-4 h-4 sm:w-5 sm:h-5 text-green-600"
-							fill="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path d="M1 9l2 2c4.97-4.97 13.03-4.97 18 0l2-2C16.93 2.93 7.08 2.93 1 9zm8 8l3 3 3-3c-1.65-1.66-4.34-1.66-6 0zm-4-4l2 2c2.76-2.76 7.24-2.76 10 0l2-2C15.14 9.14 8.87 9.14 5 13z"/>
-						</svg>
-						<svg
-							v-else
-							class="w-4 h-4 sm:w-5 sm:h-5 text-orange-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 2.829a4.978 4.978 0 01-1.414-2.83m-1.414 5.658a9 9 0 01-2.167-9.238m7.824 2.167a1 1 0 111.414 1.414m-1.414-1.414L3 3m8.293 8.293l1.414 1.414"/>
-						</svg>
-						<span
-							v-if="pendingInvoicesCount > 0"
-							class="absolute top-1.5 end-1.5 bg-orange-600 text-white text-[8px] font-bold rounded-none w-4 h-4 flex items-center justify-center border border-white"
-						>
-							{{ pendingInvoicesCount }}
-						</span>
+						<WaIcon name="device" /><i class="top__dot" aria-hidden="true"></i>
+						<span v-if="cacheSyncing && cacheStats?.items > 0" class="num top__cnt">{{ formatCompactNumber(cacheStats.items) }}</span>
 					</button>
-
-					<!-- Cache Status Indicator -->
-					<div class="relative h-full flex items-center">
-						<button
-							@click="showCacheTooltip = !showCacheTooltip"
-							@blur="handleBlur"
-							class="px-3 hover:bg-gray-150 active:bg-gray-200 rounded-none border-y-0 border-e-0 border-s border-gray-300 transition-colors relative touch-manipulation text-gray-600 hover:text-gray-900 h-full flex items-center justify-center"
-							:aria-label="getCacheAriaLabel()"
-						>
-							<svg
-								class="w-3.5 h-3.5 sm:w-4 sm:h-4 transition-colors"
-								:class="getCacheIconColor()"
-								fill="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path d="M12 2C8.13 2 5 3.12 5 4.5V7c0 1.38 3.13 2.5 7 2.5S19 8.38 19 7V4.5C19 3.12 15.87 2 12 2zM5 9v3c0 1.38 3.13 2.5 7 2.5s7-1.12 7-2.5V9c0 1.38-3.13 2.5-7 2.5S5 10.38 5 9zm0 5v3c0 1.38 3.13 2.5 7 2.5s7-1.12 7-2.5v-3c0 1.38-3.13 2.5-7 2.5S5 15.38 5 14z"/>
-							</svg>
-							<svg
-								v-if="cacheSyncing || isRefreshing"
-								class="w-3.5 h-3.5 sm:w-4 sm:h-4 absolute top-2.5 start-2.5 animate-spin opacity-70"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								:class="getCacheIconColor()"
-							>
-								<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-								<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-							</svg>
-							<!-- Sync progress badge (visible during sync) -->
-							<span
-								v-if="cacheSyncing && cacheStats?.items > 0"
-								class="absolute bottom-1 end-1 bg-orange-500 text-white text-[7px] font-black rounded-none px-0.5 min-w-[14px] h-3.5 flex items-center justify-center border border-white animate-pulse"
-								:title="__('Syncing: {0} items', [formatNumber(cacheStats.items)])"
-							>
-								{{ formatCompactNumber(cacheStats.items) }}
-							</span>
-						</button>
-
-						<!-- Tooltip -->
-						<div
-							v-if="showCacheTooltip"
-							@mousedown.prevent
-							class="absolute top-full mt-1.5 z-[999] w-[90vw] max-w-[240px] sm:max-w-[260px]"
-							:style="{ left: '50%', transform: 'translateX(-50%)' }"
-						>
-							<div class="bg-white text-gray-900 text-xs rounded-none border border-gray-300 shadow-md py-2 px-2.5 sm:px-3">
-								<!-- Arrow -->
-								<div class="absolute bottom-full mb-px left-1/2 -translate-x-1/2"
-								>
-									<div class="border-[5px] sm:border-4 border-transparent border-b-gray-300"></div>
-								</div>
-
-								<!-- Header -->
-								<div class="flex items-center justify-between mb-1.5 sm:mb-2 pb-1.5 sm:pb-2 border-b border-gray-300">
-									<span class="font-bold text-[11px] sm:text-xs uppercase tracking-wider">{{ __('Cache') }}</span>
-									<span class="px-1.5 sm:px-2 py-0.5 rounded-none text-[9px] sm:text-[10px] font-bold uppercase border" :class="getCacheStatusBadgeClass()">
-										{{ getCacheStatus() }}
-									</span>
-								</div>
-
-								<!-- Sync Progress Banner (shown during sync) -->
-								<div v-if="cacheSyncing" class="mb-2 p-2 bg-orange-50 border border-orange-600 text-orange-900">
-									<div class="flex items-center gap-2 mb-1.5">
-										<svg class="w-4 h-4 animate-spin text-orange-600" fill="none" viewBox="0 0 24 24">
-											<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-											<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-										</svg>
-										<span class="text-orange-800 font-bold text-[11px] uppercase">{{ __('Syncing...') }}</span>
-									</div>
-									<div class="text-center">
-										<span class="text-orange-950 font-bold text-lg">{{ formatNumber(cacheStats?.items || 0) }}</span>
-										<span class="text-orange-800 text-[10px] ms-1">{{ __('items cached') }}</span>
-									</div>
-								</div>
-
-								<!-- Stats -->
-								<div class="flex flex-col gap-1 sm:gap-1.5 text-[10px] sm:text-xs">
-									<div class="flex items-center justify-between">
-										<span class="text-gray-600">{{ __('Items:') }}</span>
-										<span class="font-bold text-gray-900">{{ formatNumber(cacheStats?.items || 0) }}</span>
-									</div>
-									<div v-if="cacheStats?.lastSync" class="flex items-center justify-between">
-										<span class="text-gray-600">{{ __('Last Sync:') }}</span>
-										<span class="font-bold text-gray-900 text-[9px] sm:text-[10px]">{{ formatLastSync() }}</span>
-									</div>
-									<div v-if="!cacheSyncing && stockSyncActive" class="flex items-center justify-between">
-										<span class="text-gray-600">{{ __('Auto-Sync:') }}</span>
-										<span class="text-green-700 font-bold flex items-center gap-1">
-											<div class="w-1.5 h-1.5 bg-green-600 rounded-none animate-pulse"></div>
-											{{ __('Active') }}
-										</span>
-									</div>
-								</div>
-
-								<!-- Clear Cache Button -->
-								<div class="mt-1.5 sm:mt-2 pt-1.5 sm:pt-2 border-t border-gray-300">
-									<button
-										@click="handleClearCacheClick"
-										:disabled="isOffline"
-										:class="[
-											'w-full px-2 py-1.5 sm:py-2 rounded-none transition-colors font-bold text-[10px] sm:text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5',
-											isOffline
-												? 'border border-gray-200 text-gray-400 cursor-not-allowed bg-gray-50'
-												: 'border border-red-600 text-red-600 hover:bg-red-600 hover:text-white bg-white active:scale-95'
-										]"
-										:title="isOffline ? __('Cannot clear cache while offline') : __('Clear all cached data')"
-									>
-										<svg class="w-2.5 h-2.5 sm:w-3 sm:h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-										</svg>
-										{{ __('Clear Cache') }}
-									</button>
-								</div>
-							</div>
+					<div v-if="showCacheTooltip" class="top-pop" tabindex="-1" @keydown.esc.stop="showCacheTooltip = false">
+						<div class="top-pop__h">
+							<b>{{ __("Cache") }}</b>
+							<span class="badge" :class="cacheBadge">{{ getCacheStatus() }}</span>
 						</div>
-					</div>
-
-					<!-- Printer - Visible only while shift is open -->
-					<div v-if="hasOpenShift" class="hidden md:block relative h-full">
+						<dl>
+							<div><dt>{{ __("Items:") }}</dt><dd class="num">{{ formatNumber(cacheStats?.items || 0) }}</dd></div>
+							<div v-if="cacheStats?.lastSync"><dt>{{ __("Last Sync:") }}</dt><dd class="num">{{ formatLastSync() }}</dd></div>
+							<div v-if="!cacheSyncing && stockSyncActive"><dt>{{ __("Auto-Sync:") }}</dt><dd>{{ __("Active") }}</dd></div>
+						</dl>
 						<button
-							:title="silentPrintEnabled ? (qzConnected ? __('Silent Print: Connected') : __('Silent Print: Disconnected')) : __('Print Invoice')"
-							@click="$emit('printer-click')"
-							class="px-3 hover:bg-gray-150 active:bg-gray-200 rounded-none border-y-0 border-e-0 border-s border-gray-300 transition-colors group touch-manipulation text-gray-600 hover:text-gray-900 h-full flex items-center justify-center"
+							type="button"
+							class="btn btn--sm btn--danger"
+							:disabled="isOffline"
+							:title="isOffline ? __('Cannot clear cache while offline') : __('Clear all cached data')"
+							@click="handleClearCacheClick"
 						>
-							<svg class="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-								<path stroke-linecap="round" stroke-linejoin="round" :d="printerIcon" />
-							</svg>
+							<WaIcon name="trash" />{{ __("Clear Cache") }}
 						</button>
-						<span
-							v-if="silentPrintEnabled"
-							class="absolute top-1.5 end-1.5 w-1.5 h-1.5 rounded-none border border-white"
-							:class="qzConnected ? 'bg-green-500' : 'bg-red-500'"
-						></span>
-					</div>
-
-					<!-- Refresh -->
-					<button
-						:title="isRefreshing ? __('Refreshing...') : __('Refresh')"
-						@click="$emit('refresh-click')"
-						class="touch-manipulation px-3 hover:bg-gray-150 active:bg-gray-200 rounded-none border-y-0 border-e-0 border-s border-gray-300 transition-colors text-gray-600 hover:text-gray-900 group h-full flex items-center justify-center"
-						:aria-label="isRefreshing ? __('Refreshing...') : __('Refresh items and customers')"
-					>
-						<svg :class="['w-3.5 h-3.5 sm:w-4 sm:h-4', isRefreshing ? 'animate-spin' : '']" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-							<path stroke-linecap="round" stroke-linejoin="round" :d="refreshIcon" />
-						</svg>
-					</button>
-
-					<div class="hidden md:block h-full">
-						<LanguageSwitcher />
 					</div>
 				</div>
+
+				<button
+					v-if="hasOpenShift"
+					type="button"
+					class="btn btn--ghost btn--sm top__b top__print"
+					:title="printerTitle"
+					:aria-label="printerTitle"
+					@click="$emit('printer-click')"
+				>
+					<WaIcon name="print" />
+					<i v-if="silentPrintEnabled" class="top__dot" :class="qzConnected ? 'is-ok' : 'is-dg'" aria-hidden="true"></i>
+				</button>
+			</div>
+			<span class="top__sep" aria-hidden="true"></span>
+
+			<div class="top__grp">
+				<span class="top__sp" role="radiogroup" :aria-label="__('Spacing')">
+					<button type="button" role="radio" :aria-checked="spacing === 'dense'" @click="spacing = 'dense'">{{ __("Compact") }}</button>
+					<button type="button" role="radio" :aria-checked="spacing === 'cozy'" @click="spacing = 'cozy'">{{ __("Comfortable") }}</button>
+				</span>
+				<button
+					id="touchBtn"
+					type="button"
+					class="btn btn--ghost btn--sm top__b"
+					:aria-pressed="isTouch"
+					:aria-label="__('Touch mode')"
+					:title="__('Touch mode: bigger buttons for fingers')"
+					@click="isTouch = !isTouch"
+				>
+					<WaIcon name="hand" /><span>{{ __("Touch mode") }}</span>
+				</button>
+				<button
+					v-if="hasOpenShift"
+					id="keysBtn"
+					type="button"
+					class="btn btn--ghost btn--sm top__b top__keys"
+					:title="`${__('Keyboard Shortcuts')} (?)`"
+					:aria-label="__('Keyboard Shortcuts')"
+					@click="$emit('shortcuts-click')"
+				>
+					<WaIcon name="keyboard" />
+				</button>
+				<LanguageSwitcher />
+			</div>
+			<span class="top__sep" aria-hidden="true"></span>
+
+			<div class="top__grp">
+				<span class="who" :title="userName">
+					<img v-if="userImage" class="who__av" :src="userImage" alt="" />
+					<span v-else class="who__av" aria-hidden="true">{{ initials }}</span>
+					<span class="who__name">{{ userName }}</span>
+				</span>
+				<button
+					v-if="hasOpenShift"
+					type="button"
+					class="btn btn--ghost btn--sm top__b"
+					:title="`${__('Lock Screen')} (Ctrl+L)`"
+					:aria-label="__('Lock Screen')"
+					@click="$emit('lock-click')"
+				>
+					<WaIcon name="lock" />
+				</button>
 			</div>
 		</div>
-	</div>
+	</header>
 </template>
 
 <script setup>
-import StatusBadge from "@/components/common/StatusBadge.vue"
 import LanguageSwitcher from "@/components/common/LanguageSwitcher.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
+import { useDisplay } from "@/composables/useDisplay"
 import { DEFAULT_LOCALE } from "@/utils/currency"
-import { ref } from "vue"
-import { version } from "../../../package.json"
+import { computed, ref } from "vue"
+
+const { isTouch, spacing } = useDisplay()
 
 const showCacheTooltip = ref(false)
-const appVersion = version
+const cacheRef = ref(null)
 
 const emit = defineEmits([
 	"sync-click",
@@ -257,20 +186,17 @@ const emit = defineEmits([
 	"refresh-click",
 	"menu-click",
 	"clear-cache",
+	"shortcuts-click",
+	"lock-click",
 ])
 
 function handleClearCacheClick() {
 	showCacheTooltip.value = false
-	emit('clear-cache')
+	emit("clear-cache")
 }
 
-function handleBlur(event) {
-	// Don't close if clicking inside the tooltip
-	if (!event.relatedTarget || !event.currentTarget.parentElement.contains(event.relatedTarget)) {
-		setTimeout(() => {
-			showCacheTooltip.value = false
-		}, 200)
-	}
+function onCacheFocusOut(event) {
+	if (!cacheRef.value?.contains(event.relatedTarget)) showCacheTooltip.value = false
 }
 
 const props = defineProps({
@@ -302,7 +228,20 @@ const props = defineProps({
 		type: Number,
 		default: 0,
 	},
-	isAnyDialogOpen: {
+	userName: {
+		type: String,
+		default: "",
+	},
+	userImage: {
+		type: String,
+		default: null,
+	},
+	/** Key of the screen in view */
+	screen: {
+		type: String,
+		default: "sale",
+	},
+	menuOpen: {
 		type: Boolean,
 		default: false,
 	},
@@ -336,17 +275,37 @@ const props = defineProps({
 	},
 })
 
-// Cache status helpers
-function getCacheIconColor() {
-	if (!props.cacheStats || props.cacheStats.items === 0) {
-		return "text-red-600" // Red: No cache
-	}
-	if (props.cacheSyncing) {
-		return "text-orange-600" // Orange: Syncing in progress
-	}
-	return "text-green-600" // Green: Cache ready
-}
+const net = computed(() => {
+	if (props.isSyncing) return { state: "is-sync", icon: "sync", label: __("Sending invoices...") }
+	if (props.isOffline) return { state: "is-off", icon: "wifioff", label: __("Offline"), sub: __("You can keep selling") }
+	return { state: "is-on", icon: "wifi", label: __("Online") }
+})
 
+const printerTitle = computed(() => {
+	if (!props.silentPrintEnabled) return __("Print Invoice")
+	return props.qzConnected ? __("Silent Print: Connected") : __("Silent Print: Disconnected")
+})
+
+// The clock ticks every second; the bar shows minutes only, so it stays calm
+const clock = computed(() => props.currentTime.split(":").slice(0, 2).join(":"))
+const shortDuration = computed(() => (props.shiftDuration || "").split(" ").slice(0, 4).join(" "))
+
+const initials = computed(() => {
+	const parts = props.userName.split(" ").filter(Boolean)
+	const text = parts.length > 1 ? parts[0][0] + parts[1][0] : props.userName.slice(0, 2)
+	return text.toUpperCase()
+})
+
+const cacheState = computed(() => {
+	if (!props.cacheStats?.items) return "is-dg"
+	return props.cacheSyncing ? "is-wn is-busy" : "is-ok"
+})
+const cacheBadge = computed(() => {
+	if (!props.cacheStats?.items) return "badge--dg"
+	return props.cacheSyncing ? "badge--wn" : "badge--ok"
+})
+
+// Cache status helpers
 function getCacheStatus() {
 	if (!props.cacheStats || props.cacheStats.items === 0) {
 		return __("Empty")
@@ -355,16 +314,6 @@ function getCacheStatus() {
 		return __("Syncing")
 	}
 	return __("Ready")
-}
-
-function getCacheStatusBadgeClass() {
-	if (!props.cacheStats || props.cacheStats.items === 0) {
-		return "bg-red-50 border-red-600 text-red-700 font-bold"
-	}
-	if (props.cacheSyncing) {
-		return "bg-orange-50 border-orange-600 text-orange-700 font-bold"
-	}
-	return "bg-green-50 border-green-600 text-green-700 font-bold"
 }
 
 function formatLastSync() {
@@ -401,13 +350,4 @@ function formatCompactNumber(num) {
 	}
 	return num.toString()
 }
-
-// SVG Path Icons
-const timeIcon = "M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-const shiftIcon =
-	"M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"
-const printerIcon =
-	"M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"
-const refreshIcon =
-	"M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
 </script>

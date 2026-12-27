@@ -226,8 +226,9 @@ export function useInvoice() {
 	// Actions
 	function addItem(item, quantity = 1) {
 		const itemUom = item.uom || item.stock_uom
+		// Never merge a paid item into a free (offer) row: free rows are rebuilt with the offers
 		const existingItem = invoiceItems.value.find(
-			(i) => i.item_code === item.item_code && i.uom === itemUom,
+			(i) => !i.is_free_item && i.item_code === item.item_code && i.uom === itemUom,
 		)
 
 		if (existingItem) {
@@ -317,6 +318,14 @@ export function useInvoice() {
 		}
 	}
 
+	/** The paid row of an item, or its free (offer) row when there is no paid one */
+	function findRow(itemCode, uom = null) {
+		const rows = invoiceItems.value.filter(
+			(i) => i.item_code === itemCode && (!uom || i.uom === uom),
+		)
+		return rows.find((i) => !i.is_free_item) || rows[0]
+	}
+
 	/**
 	 * Removes an item from the invoice
 	 * @param {string} itemCode - The item code to remove
@@ -325,14 +334,7 @@ export function useInvoice() {
 	 *                            If null, removes the first item matching item_code.
 	 */
 	function removeItem(itemCode, uom = null) {
-		let itemToRemove
-		if (uom) {
-			itemToRemove = invoiceItems.value.find(
-				(i) => i.item_code === itemCode && i.uom === uom,
-			)
-		} else {
-			itemToRemove = invoiceItems.value.find((i) => i.item_code === itemCode)
-		}
+		const itemToRemove = findRow(itemCode, uom)
 
 		if (itemToRemove) {
 			// Update cache incrementally (subtract removed item values)
@@ -373,14 +375,7 @@ export function useInvoice() {
 	 *                            If null, updates the first item matching item_code.
 	 */
 	function updateItemQuantity(itemCode, quantity, uom = null) {
-		let item
-		if (uom) {
-			item = invoiceItems.value.find(
-				(i) => i.item_code === itemCode && i.uom === uom,
-			)
-		} else {
-			item = invoiceItems.value.find((i) => i.item_code === itemCode)
-		}
+		const item = findRow(itemCode, uom)
 
 		if (item) {
 			// Store old values before update for incremental cache adjustment
@@ -1186,6 +1181,8 @@ export function useInvoice() {
 		}) // End of submitMutex.withLock
 	}
 
+	let lastDefaultCustomer = null
+
 	/**
 	 * Sets the default customer from POS Profile if available.
 	 * This is called when resetting/clearing the cart to auto-select
@@ -1213,8 +1210,14 @@ export function useInvoice() {
 					customer_name: result.customer_name || result.customer,
 					customer_group: result.customer_group,
 				}
+				lastDefaultCustomer = { profile: posProfile.value, customer: { ...customer.value } }
 			}
 		} catch (error) {
+			// Offline: keep using the default customer already fetched for this profile
+			if (!customer.value && lastDefaultCustomer?.profile === posProfile.value) {
+				customer.value = { ...lastDefaultCustomer.customer }
+				return
+			}
 			// Silently fail - default customer is optional
 			console.log("No default customer set in POS Profile")
 		}

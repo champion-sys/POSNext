@@ -1,0 +1,178 @@
+/* الإطار والشريط العلوي والطبقات العامة (الاختصارات، القفل، الإشعارات)
+   كل المقاسات من رموز base.css: الفراغات 4/8/12/16/24، والارتفاعات ctl-h-*، فتكبر تلقائياً في وضع اللمس. */
+
+/* ===== الإطار ===== */
+/* الصف الثاني لشريط تنبيه الطابعة (فارغ بلا ارتفاع، يظهر عند نفاد الورق) */
+.app { display: grid; grid-template-rows: auto auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); block-size: 100vh; }
+.screen { grid-row: 3; min-block-size: 0; overflow: hidden; }
+
+/* ===== الشريط العلوي =====
+   الترتيب (من اليمين): القائمة · اسم المحل | اسم الشاشة ............ الاتصال | أدوات الجهاز | الكاشير والقفل
+   كل العناصر بارتفاع واحد: --top-ctl (32 مضغوط / 44 لمس) */
+[data-density="comfortable"] .top { --top-ctl: var(--sanad-ctl-h); }
+.top {
+	--top-ctl: var(--sanad-ctl-h-sm);
+	display: flex; align-items: center; gap: var(--sanad-gap-sm); min-inline-size: 0;
+	block-size: var(--pos-top-h); padding-inline: var(--pos-gutter);
+	background: var(--wa-surface); border-block-end: 1px solid var(--wa-border);
+}
+
+/* زر القائمة (يُضاف من menu.js) */
+.mnb {
+	position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--sanad-gap-sm); flex: none;
+	block-size: var(--top-ctl); min-inline-size: var(--top-ctl); padding-inline: var(--sanad-gap-sm) var(--sanad-gap-md);
+	border: 1px solid var(--wa-border-2); border-radius: var(--sanad-radius); background: var(--wa-surface);
+	color: var(--wa-ink); font-weight: 600; font-size: var(--sanad-fs-sm);
+}
+.mnb:hover, .mnb[aria-expanded="true"] { background: var(--wa-pri-s); border-color: var(--wa-pri-sb); color: var(--wa-pri); }
+
+/* اسم المحل */
+.top__brand { display: flex; align-items: center; flex: 0 1 auto; min-inline-size: 120px; padding-inline-start: var(--sanad-gap-xs); }
+.top__brand .top__mark { display: none; }
+.top__titles { display: flex; flex-direction: column; min-inline-size: 0; line-height: var(--sanad-lh-tight); }
+.top__titles b { display: block; max-inline-size: 260px; font-size: var(--sanad-fs-sm); font-weight: 600; color: var(--wa-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.top__titles small { font-size: var(--sanad-fs-xs); color: var(--wa-ink-3); white-space: nowrap; }
+
+/* علامة المحل (تُستعمل في رأس القائمة) */
+.top__mark {
+	display: inline-flex; align-items: center; justify-content: center; flex: none;
+	inline-size: var(--sanad-ctl-h); block-size: var(--sanad-ctl-h); border-radius: var(--sanad-radius);
+	background: var(--wa-pri-s); color: var(--wa-pri);
+}
+
+/* اسم الشاشة الحالية (يُضاف من menu.js) */
+.scr {
+	display: inline-flex; align-items: center; gap: var(--sanad-gap-sm); flex: none;
+	block-size: var(--top-ctl); padding-inline-start: var(--sanad-gap-md);
+	border-inline-start: 1px solid var(--wa-border);
+	font-size: var(--sanad-fs-md); font-weight: 700; color: var(--wa-ink);
+}
+.scr .wa-ico { color: var(--wa-pri); }
+.scr .kbd { margin-inline-start: var(--sanad-gap-xs); color: var(--wa-ink-4); border-color: var(--wa-border); }
+
+/* التبويبات القديمة: تُبنى للاختصارات لكن لا تظهر (القائمة بديلها) */
+.top .tabs { display: none; }
+.tabs { display: flex; gap: var(--sanad-gap-2xs); padding: var(--sanad-gap-2xs); background: var(--wa-sunken); border-radius: var(--sanad-radius-lg); }
+.tab {
+	display: inline-flex; align-items: center; gap: var(--sanad-gap-sm);
+	block-size: var(--sanad-ctl-h-sm); padding-inline: var(--sanad-gap-md);
+	border: 0; border-radius: var(--sanad-radius); background: transparent;
+	font-weight: 600; font-size: var(--sanad-fs-sm); color: var(--wa-ink-3);
+}
+.tab.is-on { background: var(--wa-surface); color: var(--wa-pri); box-shadow: var(--wa-shadow-sm); }
+
+/* الطرف الأيسر: ثلاث مجموعات بينها فاصل */
+.top__end { display: flex; align-items: center; gap: var(--sanad-gap-md); flex: none; margin-inline-start: auto; }
+.top__grp { display: flex; align-items: center; gap: var(--sanad-gap-xs); }
+.top__sep { flex: none; inline-size: 1px; block-size: var(--sanad-ctl-h-xs); background: var(--wa-border); }
+/* أزرار الشريط: أيقونة + كلمة، بارتفاع واحد؛ الكلمة تختفي في الشاشات الضيقة ويبقى aria-label و title */
+.top__b.btn { gap: var(--sanad-gap-xs); block-size: var(--top-ctl); min-inline-size: var(--top-ctl); padding-inline: var(--sanad-gap-sm); color: var(--wa-ink-2); font-size: var(--sanad-fs-sm); font-weight: 600; }
+.top__b .wa-ico { color: var(--wa-ink-3); }
+.top__b:hover .wa-ico { color: var(--wa-ink); }
+#touchBtn[aria-pressed="true"] { background: var(--wa-pri-s); color: var(--wa-pri); }
+#touchBtn[aria-pressed="true"] .wa-ico { color: var(--wa-pri); }
+/* الهوامش: مضغوط | مريح */
+.top__sp { display: inline-flex; align-items: center; block-size: var(--top-ctl); padding: 0; gap: 2px; border-radius: var(--sanad-radius); background: var(--wa-sunken); }
+.top__sp button { block-size: 100%; padding-inline: var(--sanad-gap-md); border: 0; border-radius: var(--sanad-radius); background: transparent; color: var(--wa-ink-3); font-size: var(--sanad-fs-sm); font-weight: 600; white-space: nowrap; }
+.top__sp button:hover { color: var(--wa-ink); }
+.top__sp button[aria-checked="true"] { background: var(--wa-pri-s); color: var(--wa-pri); box-shadow: inset 0 0 0 1px var(--wa-pri-sb); }
+/* في وضع اللمس لا كيبورد: زر الاختصارات يختفي (? يبقى يعمل) */
+[data-density="comfortable"] .top__keys { display: none; }
+
+/* حالة الاتصال: هادئة دائماً — نقطة لون + كلمة */
+.net {
+	display: inline-flex; align-items: center; gap: var(--sanad-gap-sm);
+	block-size: var(--top-ctl); padding-inline: var(--sanad-gap-md);
+	border-radius: var(--sanad-radius); border: 1px solid; font-size: var(--sanad-fs-sm);
+	transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.net__txt { display: flex; align-items: baseline; gap: var(--sanad-gap-sm); white-space: nowrap; }
+.net__txt b { font-weight: 700; }
+.net__txt small { font-size: var(--sanad-fs-xs); font-weight: 400; color: var(--wa-ink-3); }
+.net.is-on { color: var(--wa-ok-i); background: var(--wa-ok-s); border-color: var(--wa-ok-sb); }
+.net.is-off { color: var(--wa-wn-i); background: var(--wa-wn-s); border-color: var(--wa-wn-sb); }
+.net.is-sync { color: var(--wa-nf-i); background: var(--wa-nf-s); border-color: var(--wa-nf-sb); }
+.net.is-sync .wa-ico { animation: spin 1s linear infinite; }
+@keyframes spin { to { rotate: -360deg; } }
+/* ما لم يُرسل: زر مستقل بجانب الاتصال، يفتح مركز المزامنة — بلا خط تحت ولا أحمر صارخ */
+.net-q {
+	display: inline-flex; align-items: center; gap: var(--sanad-gap-xs);
+	block-size: var(--top-ctl); padding-inline: var(--sanad-gap-sm) var(--sanad-gap-md);
+	border: 1px solid; border-radius: var(--sanad-radius); font-size: var(--sanad-fs-sm); font-weight: 600; white-space: nowrap;
+}
+.net-q[hidden] { display: none; }
+.net-q .num { font-family: var(--font); }
+.net-q.is-dg { color: var(--wa-dg-i); background: var(--wa-surface); border-color: var(--wa-dg-sb); }
+.net-q.is-dg:hover { background: var(--wa-dg-s); }
+.net-q.is-wn { color: var(--wa-wn-i); background: var(--wa-surface); border-color: var(--wa-wn-sb); }
+.net-q.is-wn:hover { background: var(--wa-wn-s); }
+
+/* حالة الأجهزة (تظهر في الشاشات العريضة فقط) */
+.dev { position: relative; display: inline-flex; align-items: center; justify-content: center; inline-size: var(--top-ctl); block-size: var(--top-ctl); color: var(--wa-ink-3); }
+.dev__l { display: none; }
+
+/* الكاشير */
+.who { display: inline-flex; align-items: center; gap: var(--sanad-gap-sm); }
+.who__av {
+	display: inline-flex; align-items: center; justify-content: center; flex: none;
+	inline-size: 32px; block-size: 32px; border-radius: var(--sanad-radius);
+	background: var(--wa-pri-s); color: var(--wa-pri); font-size: var(--sanad-fs-xs); font-weight: 700;
+}
+.top .who__av { inline-size: var(--top-ctl); block-size: var(--top-ctl); }
+.who__name { font-size: var(--sanad-fs-sm); font-weight: 600; white-space: nowrap; }
+
+@media (max-width: 1440px) { .dev { display: none; } }
+@media (max-width: 1279px) { .top__l { display: none; } .top__b.btn:not(#touchBtn) { padding: 0; } }
+@media (max-width: 1180px) {
+	.who__name, .top__titles small, .net__txt small { display: none; }
+	.top__brand b { max-inline-size: 180px; }
+}
+/* الشاشات الضيقة: يبقى ما يحتاجه الكاشير كل دقيقة، والباقي في القائمة والإعدادات */
+@media (max-width: 960px) {
+	#touchBtn > span:not(.wa-ico), .top .scr .kbd, #dispBtn, #keysBtn { display: none; }
+	#touchBtn.btn { padding: 0; }
+}
+@media (max-width: 800px) {
+	.top__brand, .top__sep { display: none; }
+	.top__end { gap: var(--sanad-gap-sm); }
+	.top__sp button { padding-inline: var(--sanad-gap-sm); }
+}
+@media (max-width: 560px) {
+	.top .who, .net__txt { display: none; }
+	.top .net { padding-inline: var(--sanad-gap-sm); }
+}
+@media (max-width: 440px) { .top__sp { display: none; } }
+
+/* ===== نافذة الاختصارات (?) ===== */
+.keys { inline-size: min(1040px, calc(100vw - 24px)); }
+.keys .dlg__head { padding: var(--sanad-gap-md) var(--sanad-panel-pad); }
+.keys__grid {
+	display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto 1fr; align-items: start;
+	gap: var(--sanad-gap-lg) var(--sanad-gap-2xl);
+	max-block-size: calc(100vh - 24px - var(--sanad-ctl-h-sm) - 2 * var(--sanad-gap-md) - 1px); overflow-y: auto;
+}
+.keys__g:first-child { grid-row: span 2; }
+.keys__grid h3 { display: flex; align-items: center; block-size: var(--sanad-ctl-h-sm); margin: 0; font-size: var(--sanad-fs-xs); font-weight: 600; color: var(--wa-ink-3); border-block-end: 1px solid var(--wa-border-2); }
+.keys__row { display: flex; align-items: center; justify-content: space-between; gap: var(--sanad-gap-sm); min-block-size: var(--sanad-ctl-h-sm); border-block-end: 1px solid var(--wa-border); font-size: var(--sanad-fs-sm); }
+.dlg.keys { max-block-size: calc(100vh - 24px); }
+@media (max-width: 900px) { .keys__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ===== شاشة القفل ===== */
+.lock { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: var(--wa-brand-deep); }
+.lock[hidden] { display: none; }
+.lock__card { display: flex; flex-direction: column; align-items: center; gap: var(--sanad-gap-xs); color: var(--wa-on-brand); text-align: center; }
+.lock__card b { font-size: var(--sanad-fs-lg); font-weight: 700; }
+.lock__card small { font-size: var(--sanad-fs-sm); color: var(--wa-on-brand-2); margin-block-end: var(--sanad-gap-2xl); }
+.lock__av { inline-size: 72px; block-size: 72px; margin-block-end: var(--sanad-gap-md); font-size: var(--sanad-fs-lg); background: rgb(247 247 244 / 10%); color: var(--wa-on-brand); }
+.lock__pin { inline-size: min(280px, calc(100vw - 24px)); block-size: var(--sanad-ctl-h-lg); }
+.lock__pin input { font-size: var(--sanad-fs-md); text-align: center; letter-spacing: 0.4em; }
+.lock__pin input::placeholder { font-size: var(--sanad-fs); }
+
+/* ===== الإشعار القصير (يعيد ضبط فراغات base.css على السلّم) ===== */
+.toast-wrap { gap: var(--sanad-gap-sm); }
+/* في البيع: في وسط لوحة الأصناف (يسار الشاشة) */
+.app:has(.sale) .toast-wrap { inset-inline: auto; left: calc(var(--pos-gutter) + var(--cat-w, 100vw) / 2); translate: -50% 0; inset-block-end: calc(var(--cat-b, 0px) + 16px); inline-size: max-content; max-inline-size: calc(var(--cat-w, 100vw) - 16px); }
+.toast { min-block-size: var(--sanad-ctl-h); padding: var(--sanad-gap-sm) var(--sanad-gap-lg); }
+.toast.has-act { padding-inline-end: var(--sanad-gap-sm); }
+.toast__act { display: inline-flex; align-items: center; block-size: var(--sanad-ctl-h-sm); margin-inline-start: var(--sanad-gap-sm); padding: 0 var(--sanad-gap-md); }
+[data-density="comfortable"] .toast__act { block-size: var(--sanad-ctl-h); }

@@ -1,11 +1,13 @@
 <template>
 	<button
-		@click="$emit('click', $event)"
+		type="button"
+		class="btn btn--ghost btn--icon abtn"
+		:class="[`abtn--${variant}`, `abtn--${size}`, { 'is-busy': animate }]"
 		:title="title"
-		:class="buttonClasses"
-		class="relative"
+		:aria-label="title || undefined"
+		@click="$emit('click', $event)"
 	>
-		<svg :class="iconClasses" :fill="iconFill" stroke="currentColor" viewBox="0 0 24 24">
+		<svg class="abtn__ico" :fill="iconFill" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
 			<path
 				:stroke-linecap="strokeLinecap"
 				:stroke-linejoin="strokeLinejoin"
@@ -13,19 +15,12 @@
 				:d="icon"
 			/>
 		</svg>
-		<span
-			v-if="badge"
-			class="absolute -top-1 -end-1 bg-orange-600 text-white text-[10px] font-bold rounded-full w-5 h-5 flex items-center justify-center"
-		>
-			{{ badge }}
-		</span>
+		<span v-if="badge" class="abtn__n num">{{ badge }}</span>
 	</button>
 </template>
 
 <script setup>
-import { computed } from "vue"
-
-const props = defineProps({
+defineProps({
 	icon: {
 		type: String,
 		required: true,
@@ -72,28 +67,4 @@ const props = defineProps({
 })
 
 defineEmits(["click"])
-
-const buttonClasses = computed(() => {
-	const base = "p-1.5 sm:p-2 hover:bg-gray-50 rounded-lg transition-colors group touch-manipulation"
-	const animation = props.animate ? "animate-pulse" : ""
-	return `${base} ${animation}`.trim()
-})
-
-const iconClasses = computed(() => {
-	const sizes = {
-		sm: "w-3.5 h-3.5 sm:w-4 sm:h-4",
-		md: "w-4 h-4 sm:w-5 sm:h-5",
-		lg: "w-5 h-5 sm:w-6 sm:h-6",
-	}
-
-	const variants = {
-		gray: "text-gray-600 group-hover:text-gray-900",
-		green: "text-green-600",
-		orange: "text-orange-600",
-		red: "text-red-600",
-		blue: "text-blue-600",
-	}
-
-	return `${sizes[props.size]} ${variants[props.variant]}`
-})
 </script>

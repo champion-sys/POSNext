@@ -1,21 +1,24 @@
 <template>
-	<div class="p-2 rounded hover:bg-gray-50 transition-colors">
-		<label :for="fieldId" class="block text-sm font-medium text-gray-900 mb-1">
-			{{ label }}
+	<div class="st-row desk-row">
+		<label class="st-row__t" :for="fieldId">
+			<b>{{ label }}</b>
+			<small v-if="description" :id="`${fieldId}-d`">{{ description }}</small>
 		</label>
-		<input
-			:id="fieldId"
-			type="number"
-			:value="modelValue"
-			:min="min"
-			:max="max"
-			:step="step"
-			@input="$emit('update:modelValue', parseFloat($event.target.value) || 0)"
-			class="w-full px-2.5 py-1.5 text-sm border border-gray-300 rounded focus:ring-1 focus:ring-blue-500 focus:border-transparent bg-white"
-		/>
-		<p v-if="description" class="text-xs text-gray-500 mt-0.5 leading-tight">
-			{{ description }}
-		</p>
+		<span class="st-in">
+			<input
+				:id="fieldId"
+				class="num"
+				type="number"
+				inputmode="decimal"
+				:value="modelValue"
+				:min="min"
+				:max="max"
+				:step="step"
+				:aria-describedby="description ? `${fieldId}-d` : undefined"
+				@input="$emit('update:modelValue', parseFloat($event.target.value) || 0)"
+			/>
+			<span v-if="unit">{{ unit }}</span>
+		</span>
 	</div>
 </template>
 
@@ -32,6 +35,11 @@ const props = defineProps({
 		required: true,
 	},
 	description: {
+		type: String,
+		default: "",
+	},
+	/** Short unit shown inside the field */
+	unit: {
 		type: String,
 		default: "",
 	},

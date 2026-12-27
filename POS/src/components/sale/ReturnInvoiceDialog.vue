@@ -1,793 +1,313 @@
 <template>
-	<Dialog
-		v-model="showDialog"
-		:options="{ title: __('Create Return Invoice'), size: '5xl' }"
+	<!-- One dialog, two steps: find the invoice, then choose what comes back -->
+	<WaDialog
+		:model-value="isOpen"
+		raw
+		class="inv-dlg docs-ret"
+		:aria-label="returnModal.visible ? __('Process Return') : __('Create Return Invoice')"
+		@update:model-value="closeReturnModal"
 	>
-		<template #body-content>
-			<div class="flex flex-col gap-4">
-				<!-- Offline Mode Warning -->
-				<div v-if="isOffline" class="bg-amber-50 border border-amber-200 rounded-lg p-4 flex items-start gap-3">
-					<div class="flex-shrink-0 w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center">
-						<FeatherIcon name="wifi-off" class="w-5 h-5 text-amber-600" />
+		<!-- Step 1: find the invoice -->
+		<template v-if="!returnModal.visible">
+			<header class="dlg__head">
+				<div class="inv-head">
+					<span class="inv-tile inv-tile--ret"><WaIcon name="back" size="md" /></span>
+					<h2 class="dlg__title">{{ __('Create Return Invoice') }}</h2>
+				</div>
+				<button
+					type="button"
+					class="btn btn--ghost btn--icon docs-end"
+					:disabled="searchLocked || loadInvoicesResource.loading"
+					:aria-label="__('Refresh')"
+					:title="__('Refresh')"
+					@click="loadInvoicesResource.reload()"
+				><WaIcon name="sync" :class="{ 'is-spin': loadInvoicesResource.loading }" /></button>
+				<button type="button" class="btn btn--ghost btn--icon" :aria-label="__('Close')" @click="closeReturnModal"><WaIcon name="x" /></button>
+			</header>
+
+			<div class="inv-tools docs-ret__find">
+				<p v-if="isOffline" class="docs-note docs-note--wn">
+					<WaIcon name="wifioff" />
+					<span><b>{{ __('Offline Mode') }}</b> {{ __('Return invoices cannot be processed while offline. Please connect to the internet to search for invoices and create returns.') }}</span>
+				</p>
+				<p v-else-if="!settingsStore.allowReturn" class="docs-note docs-note--wn">
+					<WaIcon name="lock" /><span>{{ __('Return operations restricted for this profile') }}</span>
+				</p>
+				<label class="field">
+					<WaIcon name="search" />
+					<input
+						ref="invoiceSearchInput"
+						v-model="invoiceListFilter"
+						type="search"
+						autocomplete="off"
+						:data-autofocus="byFinger ? undefined : ''"
+						:placeholder="isOffline ? __('Search unavailable offline') : __('Search by invoice, customer, or mobile...')"
+						:aria-label="__('Select Invoice to Return')"
+						:disabled="searchLocked"
+						@input="activeIndex = -1"
+						@keydown.down.prevent="moveActive(1)"
+						@keydown.up.prevent="moveActive(-1)"
+						@keydown.enter.prevent="openActiveOrSearch"
+						@keydown.escape="onSearchEscape"
+					/>
+					<button v-if="invoiceListFilter" type="button" class="docs-x" :aria-label="__('Clear search')" @click="clearSearch">
+						<WaIcon name="x" />
+					</button>
+				</label>
+			</div>
+
+			<div ref="listRef" class="inv-rows docs-ret__list">
+				<LoadingSpinner v-if="loadInvoicesResource.loading && !filteredInvoiceList.length" :text="__('Loading invoices...')" />
+				<template v-else>
+					<button
+						v-for="(invoice, index) in filteredInvoiceList"
+						:key="invoice.name"
+						type="button"
+						class="inv-row"
+						:class="{ 'is-on': index === activeIndex }"
+						:disabled="!settingsStore.allowReturn || isOffline"
+						@click="pickInvoice(invoice)"
+					>
+						<span class="inv-row__id"><b class="num">{{ invoice.name }}</b><small class="num">{{ formatDate(invoice.posting_date) }}</small></span>
+						<span class="inv-row__who"><b>{{ invoice.customer_name }}</b><small v-if="invoice.contact_mobile" class="num" dir="ltr">{{ invoice.contact_mobile }}</small></span>
+						<span class="inv-row__total"><b class="num">{{ formatCurrency(invoice.grand_total) }}</b></span>
+						<span class="inv-row__tags"><span class="badge" :class="statusTone(invoice)">{{ __(invoice.status) }}</span></span>
+					</button>
+					<LoadingSpinner v-if="searchInvoiceByNumberResource.loading" :text="__('Looking for invoice in database')" />
+					<div v-else-if="filteredInvoiceList.length === 0" class="inv-empty">
+						<WaIcon :name="isOffline ? 'wifioff' : 'search'" size="lg" />
+						<p><b>{{ isOffline ? __('No connection') : __('No invoices found') }}</b></p>
+						<p>{{ isOffline ? __('Connect to the internet to load invoices') : __('Try a different search term or check the invoice number') }}</p>
 					</div>
-					<div class="flex-1 min-w-0 text-start">
-						<h4 class="text-sm font-bold text-amber-900">{{ __('Offline Mode') }}</h4>
-						<p class="text-xs text-amber-700 mt-1">
-							{{ __('Return invoices cannot be processed while offline. Please connect to the internet to search for invoices and create returns.') }}
-						</p>
+				</template>
+			</div>
+		</template>
+
+		<!-- Step 2: items, refund, reason -->
+		<template v-else>
+			<header class="dlg__head">
+				<div class="inv-head">
+					<span class="inv-tile inv-tile--ret"><WaIcon name="back" size="md" /></span>
+					<div>
+						<h2 class="dlg__title">{{ __('Return from') }} <span class="num">{{ originalInvoice?.name }}</span></h2>
+						<span v-if="originalInvoice" class="panel__note">
+							{{ originalInvoice.customer_name }} · <span class="num">{{ formatDate(originalInvoice.posting_date) }}</span> · <span class="num">{{ formatCurrency(originalInvoice.grand_total) }}</span>
+						</span>
+					</div>
+				</div>
+				<button type="button" class="btn btn--ghost btn--icon docs-end" :aria-label="__('Close')" @click="closeReturnModal"><WaIcon name="x" /></button>
+			</header>
+
+			<LoadingSpinner v-if="!originalInvoice" :text="__('Loading invoice details...')" />
+
+			<div v-else class="dlg__body inv-dlg__body">
+				<div ref="itemsRef" class="inv-rl">
+					<div class="inv-rl__head">
+						<span>{{ __('Select Items to Return') }}</span>
+						<button type="button" class="btn btn--sm btn--ghost" @click="toggleAll">
+							<WaIcon :name="allSelected ? 'x' : 'check'" /><span>{{ allSelected ? __('Clear') : __('Select All') }}</span><kbd class="kbd">Ctrl+A</kbd>
+						</button>
+					</div>
+					<div v-if="returnItems.length > 7" class="docs-ret__isearch">
+						<label class="field">
+							<WaIcon name="search" />
+							<input v-model="itemSearchFilter" type="search" autocomplete="off" :placeholder="__('Search items by name or code...')" :aria-label="__('Search items by name or code...')" />
+						</label>
+					</div>
+					<div class="inv-rl__rows">
+						<div v-for="item in filteredReturnItems" :key="item.name" class="inv-rr" :class="{ 'is-on': item.selected }">
+							<span class="inv-pic"><img v-if="item.image" :src="item.image" alt="" loading="lazy" /></span>
+							<button type="button" class="inv-rr__name" :aria-pressed="item.selected" :title="item.item_code" @click="toggleItemSelection(item)">
+								<b>{{ item.item_name }}</b>
+								<small>
+									<span class="num">{{ formatCurrency(item.price_list_rate || item.rate) }}</span> / {{ item.uom }}
+									· {{ __('Can return {0}', [formatQuantity(item.quantity)]) }}
+									<template v-if="item.already_returned > 0"> · <span class="docs-wn">{{ __('Returned before {0}', [formatQuantity(item.already_returned)]) }}</span></template>
+									<template v-if="item.discount_per_unit > 0"> · {{ __('Discount') }} <span class="num">{{ formatCurrency(item.discount_per_unit) }}</span></template>
+									<template v-if="item.tax_per_unit > 0"> · <span class="num">{{ item.tax_included_in_rate ? __('incl. {0} tax', [formatCurrency(item.tax_per_unit)]) : `${__('Tax')} ${formatCurrency(item.tax_per_unit)}` }}</span></template>
+								</small>
+							</button>
+							<span class="shift-step inv-step">
+								<button type="button" class="shift-step__btn" :aria-label="`− ${item.item_name}`" :disabled="!item.selected" @click="stepDown(item)"><WaIcon name="minus" /></button>
+								<input
+									class="shift-step__in num"
+									type="number"
+									inputmode="decimal"
+									min="0"
+									step="any"
+									placeholder="0"
+									:max="item.quantity"
+									:value="item.selected ? item.return_qty : ''"
+									:aria-label="`${__('Return Qty:')} ${item.item_name}`"
+									@focus="$event.target.select()"
+									@input="typeQuantity(item, $event)"
+									@change="commitQuantity(item, $event)"
+								/>
+								<button type="button" class="shift-step__btn" :aria-label="`+ ${item.item_name}`" :disabled="item.selected && item.return_qty >= item.quantity" @click="stepUp(item)"><WaIcon name="plus" /></button>
+							</span>
+							<b class="num inv-rr__sum" :class="{ 'is-zero': !item.selected }">{{ formatCurrency(item.selected ? (item.rate_with_tax || item.rate) * item.return_qty : 0) }}</b>
+						</div>
+						<p v-if="filteredReturnItems.length === 0" class="inv-rr__empty">{{ returnItems.length ? __('No results found') : __('No items available for return') }}</p>
 					</div>
 				</div>
 
-				<!-- Recent Invoices List -->
-				<div>
-					<label class="block text-sm text-start font-medium text-gray-700 mb-3">
-						{{ __('Select Invoice to Return') }}
-					</label>
+				<!-- Refund: hidden for credit sales, where nothing was paid -->
+				<p v-if="isOriginalCreditSale" class="docs-note docs-note--wn">
+					<WaIcon name="receipt" />
+					<span><b>{{ __('Credit Sale Return') }}</b> {{ __('This invoice was paid on account (credit sale). The return will reverse the accounts receivable balance. No cash refund will be processed.') }}</span>
+				</p>
+				<div v-else class="inv-rf">
+					<div class="inv-lbl">
+						<span>{{ __('Refund Payment Methods') }}</span>
+						<button v-if="!addToCustomerCredit" type="button" class="inv-link docs-end" @click="addPaymentRow">{{ __('Split on two methods') }}</button>
+					</div>
+					<div class="seg inv-methods" role="radiogroup" :aria-label="__('Refund Payment Methods')">
+						<button
+							v-for="method in methodChoices"
+							:key="method"
+							type="button"
+							role="radio"
+							:aria-checked="isMethodOn(method)"
+							:class="{ 'is-on': isMethodOn(method) }"
+							@click="chooseMethod(method)"
+						><WaIcon :name="methodIcon(method)" />{{ method }}<small v-if="originalModes.has(method)">{{ __('original') }}</small></button>
+						<button
+							type="button"
+							role="radio"
+							:aria-checked="addToCustomerCredit"
+							:class="{ 'is-on': addToCustomerCredit }"
+							@click="addToCustomerCredit = true"
+						><WaIcon name="user" />{{ __('Customer Credit') }}</button>
+					</div>
 
-					<!-- Smart Search Input with Autocomplete -->
-					<div class="mb-3 flex gap-2">
-						<div class="flex-1 relative">
-							<div class="relative">
-								<FeatherIcon name="search" class="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
+					<div v-if="isSplit" class="docs-split">
+						<div v-for="(payment, index) in refundPayments" :key="index" class="docs-split__r">
+							<select v-model="payment.mode_of_payment" class="docs-select" :aria-label="__('Select method...')">
+								<option value="">{{ __('Select method...') }}</option>
+								<option v-for="method in methodChoices" :key="method" :value="method">{{ method }}</option>
+							</select>
+							<span class="field">
 								<input
-									ref="invoiceSearchInput"
-									v-model="invoiceListFilter"
+									class="num"
 									type="text"
-									:placeholder="!settingsStore.allowReturn ? __('Return operations restricted for this profile') : (isOffline ? __('Search unavailable offline') : __('Search by invoice, customer, or mobile...'))"
-									:disabled="isOffline || !settingsStore.allowReturn"
-									:class="[
-										'w-full ps-10 pe-10 py-2 border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500',
-										(isOffline || !settingsStore.allowReturn) ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed' : 'border-gray-300'
-									]"
-									@input="onSearchInput"
-									@keydown.down.prevent="navigateSuggestion(1)"
-									@keydown.up.prevent="navigateSuggestion(-1)"
-									@keydown.enter.prevent="selectSuggestionOrSearch"
-									@keydown.escape="closeSuggestions"
-									@focus="showSuggestionsOnFocus"
-									@blur="onSearchBlur"
-									autocomplete="off"
+									inputmode="decimal"
+									:value="payment.amount"
+									:placeholder="__('Amount')"
+									:aria-label="`${__('Amount')} ${payment.mode_of_payment}`"
+									@focus="$event.target.select()"
+									@input="payment.amount = parseFloat($event.target.value) || 0"
 								/>
-								<button
-									v-if="invoiceListFilter"
-									@mousedown.prevent="clearSearch"
-									class="absolute end-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-								>
-									<FeatherIcon name="x" class="w-4 h-4" />
-								</button>
-							</div>
-
-							<!-- Autocomplete Suggestions Dropdown -->
-							<div
-								v-if="showSuggestions && (searchSuggestions.length > 0 || searchInvoiceByNumberResource.loading)"
-								class="absolute z-50 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-64 overflow-y-auto"
-							>
-								<!-- Loading indicator for server search -->
-								<div v-if="searchInvoiceByNumberResource.loading" class="px-3 py-2 flex items-center gap-2 text-blue-600 bg-blue-50">
-									<FeatherIcon name="loader" class="w-4 h-4 animate-spin" />
-									<span class="text-sm font-medium">{{ __('Searching database...') }}</span>
-								</div>
-								<!-- Suggestion list -->
-								<div
-									v-for="(suggestion, index) in searchSuggestions"
-									:key="suggestion.name"
-									@mousedown.prevent="selectSuggestion(suggestion)"
-									:class="[
-										'px-3 py-2 cursor-pointer transition-colors border-b border-gray-100 last:border-b-0',
-										index === selectedSuggestionIndex ? 'bg-blue-50' : 'hover:bg-gray-50'
-									]"
-								>
-									<div class="flex items-center justify-between">
-										<div class="flex-1 min-w-0">
-											<div class="flex items-center gap-2">
-												<span class="text-sm font-medium text-gray-900" v-html="highlightSearchMatch(suggestion.name, invoiceListFilter)"></span>
-												<span :class="['px-1.5 py-0.5 text-xs font-medium rounded', getInvoiceStatusColor(suggestion)]">
-													{{ __(suggestion.status) }}
-												</span>
-											</div>
-											<p class="text-xs text-gray-500 truncate">
-												<span v-html="highlightSearchMatch(suggestion.customer_name, invoiceListFilter)"></span>
-												<span v-if="suggestion.contact_mobile" class="text-gray-400"> • <span v-html="highlightSearchMatch(suggestion.contact_mobile, invoiceListFilter)"></span></span>
-											</p>
-										</div>
-										<div class="text-end ms-2">
-											<p class="text-sm font-medium text-gray-900">{{ formatCurrency(suggestion.grand_total) }}</p>
-											<p class="text-xs text-gray-400">{{ formatDate(suggestion.posting_date) }}</p>
-										</div>
-									</div>
-								</div>
-							</div>
-						</div>
-						<Button
-							variant="subtle"
-							@click="loadInvoicesResource.reload()"
-							:loading="loadInvoicesResource.loading"
-							:disabled="isOffline || !settingsStore.allowReturn"
-							:title="!settingsStore.allowReturn ? __('Return operations restricted for this profile') : (isOffline ? __('Refresh unavailable offline') : __('Refresh'))"
-						>
-							<FeatherIcon name="refresh-cw" class="w-4 h-4" />
-						</Button>
-					</div>
-
-					<!-- Loading State - Skeleton Loader -->
-					<div v-if="loadInvoicesResource.loading" class="flex flex-col gap-2 pe-2">
-						<div v-for="i in 4" :key="i" class="skeleton-card bg-white border border-gray-200 rounded-lg p-3">
-							<div class="flex items-start gap-3">
-								<!-- Avatar skeleton -->
-								<div class="skeleton-pulse w-10 h-10 rounded-full bg-gray-200 flex-shrink-0"></div>
-								<!-- Content skeleton -->
-								<div class="flex-1 min-w-0">
-									<div class="flex items-center gap-2 mb-2">
-										<div class="skeleton-pulse h-4 w-32 bg-gray-200 rounded"></div>
-										<div class="skeleton-pulse h-5 w-16 bg-gray-200 rounded-full"></div>
-									</div>
-									<div class="skeleton-pulse h-3 w-24 bg-gray-200 rounded mb-1"></div>
-									<div class="skeleton-pulse h-3 w-20 bg-gray-200 rounded"></div>
-								</div>
-								<!-- Amount skeleton -->
-								<div class="skeleton-pulse h-5 w-16 bg-gray-200 rounded flex-shrink-0"></div>
-							</div>
+								<button type="button" class="docs-x" :title="__('Put the rest here')" :aria-label="__('Put the rest here')" @click="fillRest(payment)"><WaIcon name="fill" /></button>
+							</span>
+							<button type="button" class="btn btn--ghost btn--icon" :title="__('Remove')" :aria-label="__('Remove')" @click="removePaymentRow(index)"><WaIcon name="trash" /></button>
 						</div>
 					</div>
+				</div>
 
-					<!-- Invoice List -->
-					<div v-else class="max-h-96 overflow-y-auto flex flex-col gap-2 pe-2">
-						<div
-							v-for="invoice in filteredInvoiceList"
-							:key="invoice.name"
-							@click="settingsStore.allowReturn ? openReturnModal(invoice) : null"
-							:class="[
-								'bg-white border border-gray-200 rounded-lg p-3 transition-all',
-								settingsStore.allowReturn ? 'hover:border-blue-400 hover:bg-blue-50/30 cursor-pointer' : 'opacity-60 cursor-not-allowed'
-							]"
-						>
-							<div class="flex items-start justify-between gap-3">
-								<!-- Invoice Info (Start Side) -->
-								<div class="flex-1 min-w-0">
-									<div class="flex items-center gap-2 flex-wrap">
-										<h4 class="text-sm font-bold text-gray-900">{{ invoice.name }}</h4>
-										<span :class="['px-2 py-0.5 text-xs font-semibold rounded-full whitespace-nowrap', getInvoiceStatusColor(invoice)]">
-											{{ __(invoice.status) }}
-										</span>
-									</div>
-									<p class="text-xs text-gray-600 mt-1 text-start">
-										{{ invoice.customer_name }}
-										<span v-if="invoice.contact_mobile" class="text-gray-400"> • {{ invoice.contact_mobile }}</span>
-									</p>
-									<p class="text-xs text-gray-500 text-start">{{ formatDate(invoice.posting_date) }}</p>
-								</div>
-								<!-- Amount (End Side) -->
-								<div class="text-end flex-shrink-0">
-									<p class="text-sm font-bold text-gray-900">{{ formatCurrency(invoice.grand_total) }}</p>
-								</div>
-							</div>
-						</div>
-						<!-- Searching Indicator -->
-						<div v-if="searchInvoiceByNumberResource.loading && filteredInvoiceList.length === 0" class="text-center py-12">
-							<div class="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto mb-4">
-								<FeatherIcon name="loader" class="w-8 h-8 text-blue-500 animate-spin" />
-							</div>
-							<p class="text-sm font-medium text-gray-900 mb-1">{{ __('Searching...') }}</p>
-							<p class="text-xs text-gray-500">{{ __('Looking for invoice in database') }}</p>
-						</div>
-						<!-- Enhanced Empty State -->
-						<div v-else-if="!loadInvoicesResource.loading && filteredInvoiceList.length === 0" class="text-center py-12">
-							<!-- Offline Empty State -->
-							<template v-if="isOffline">
-								<div class="w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mx-auto mb-4">
-									<FeatherIcon name="wifi-off" class="w-8 h-8 text-amber-500" />
-								</div>
-								<p class="text-sm font-medium text-gray-900 mb-1 text-center">{{ __('No connection') }}</p>
-								<p class="text-xs text-gray-500 text-center">{{ __('Connect to the internet to load invoices') }}</p>
-							</template>
-							<!-- Online Empty State -->
-							<template v-else>
-								<div class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
-									<FeatherIcon name="file-text" class="w-8 h-8 text-gray-400" />
-								</div>
-								<p class="text-sm font-medium text-gray-900 mb-1 text-center">{{ __('No invoices found') }}</p>
-								<p class="text-xs text-gray-500 text-center">{{ __('Try a different search term or check the invoice number') }}</p>
-							</template>
-						</div>
+				<div v-if="selectedItems.length > 0 && !isOriginalCreditSale" class="inv-hints">
+					<span v-if="addToCustomerCredit" class="inv-hint"><WaIcon name="user" />{{ __('The return amount will be added to the customer credit balance. No cash refund will be given.') }}</span>
+					<template v-else>
+						<span v-if="isPartiallyPaid" class="inv-hint">
+							<WaIcon name="info" />
+							<span>
+								{{ __('This invoice was partially paid. The refund will be split proportionally.') }}
+								{{ __('Return Value:') }} <b class="num">{{ formatCurrency(returnTotal) }}</b>
+								<template v-if="creditAdjustmentAmount > 0"> · {{ __('Credit Adjustment:') }} <b class="num">{{ formatCurrency(creditAdjustmentAmount) }}</b></template>
+							</span>
+						</span>
+						<span v-if="isSplit && !paymentsMatch" class="inv-hint inv-hint--wn" role="status">
+							<WaIcon name="alert" />
+							<span>{{ __('Payment Total:') }} <b class="num">{{ formatCurrency(totalPaymentAmount) }}</b> · {{ __('It must equal {0}', [formatCurrency(refundTarget)]) }}</span>
+						</span>
+					</template>
+				</div>
+
+				<div class="inv-rf">
+					<span class="inv-lbl">{{ __('Return Reason') }} ({{ __('optional') }})</span>
+					<div class="inv-reasons seg" role="group" :aria-label="__('Return Reason')">
+						<button
+							v-for="reason in REASONS"
+							:key="reason"
+							type="button"
+							:aria-pressed="!writingReason && returnReason === reason"
+							:class="{ 'is-on': !writingReason && returnReason === reason }"
+							@click="pickReason(reason)"
+						>{{ reason }}</button>
+						<button type="button" :aria-pressed="writingReason" :class="{ 'is-on': writingReason }" @click="writeReason">{{ __('Other reason') }}</button>
+					</div>
+					<div v-if="writingReason" class="field inv-note">
+						<input ref="reasonInput" v-model="returnReason" type="text" autocomplete="off" :placeholder="__('Write the reason')" :aria-label="__('Return Reason')" />
 					</div>
 				</div>
 			</div>
+
+			<p v-if="submitError || !hasOpenShift" class="docs-err" role="alert">
+				<WaIcon name="alert" /><span>{{ submitError || __('Open a shift before creating a return invoice.') }}</span>
+			</p>
+
+			<footer class="dlg__foot inv-dlg__foot">
+				<div class="inv-dlg__sum">
+					<span>{{ sumLabel }}</span>
+					<b class="num">{{ formatCurrency(summaryRefundAmount) }}</b>
+				</div>
+				<button type="button" class="btn" @click="goBack">{{ preselectedInvoice?.name ? __('Cancel') : __('Back') }}</button>
+				<button type="button" class="btn btn--pri" :disabled="!canCreateReturn || isSubmitting" :aria-busy="isSubmitting" @click="handleCreateReturn">
+					<WaIcon :name="isSubmitting ? 'sync' : 'back'" :class="{ 'is-spin': isSubmitting }" /><span>{{ __('Create Return') }}</span>
+				</button>
+			</footer>
 		</template>
-		<template #actions>
-			<Button variant="subtle" @click="showDialog = false">
-				{{ __('Close') }}
-			</Button>
-		</template>
-	</Dialog>
-
-	<!-- Return Process Modal -->
-	<Dialog
-		v-model="returnModal.visible"
-		:options="{ title: __('Process Return'), size: '5xl' }"
-	>
-		<template #body-content>
-			<div class="flex flex-col gap-4">
-				<!-- Invoice Details -->
-				<div v-if="originalInvoice" class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-4 sm:p-5 border border-blue-100 shadow-sm">
-					<!-- Mobile Layout -->
-					<div class="sm:hidden flex flex-col gap-3">
-						<div class="flex items-start gap-2">
-							<FeatherIcon name="file-text" class="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" />
-							<div class="flex-1 min-w-0">
-								<h3 class="text-base font-bold text-gray-900">
-									{{ originalInvoice.name }}
-								</h3>
-								<span :class="['inline-block mt-1 px-2 py-0.5 text-xs font-semibold rounded-full', getInvoiceStatusColor(originalInvoice)]">
-									{{ __(originalInvoice.status) }}
-								</span>
-							</div>
-						</div>
-						<div class="flex flex-col gap-2">
-							<div class="text-start">
-								<p class="text-xs text-gray-500">{{ __('Customer') }}</p>
-								<p class="text-sm font-semibold text-gray-900">{{ originalInvoice.customer_name }}</p>
-							</div>
-							<div class="flex items-center justify-between">
-								<div class="text-start">
-									<p class="text-xs text-gray-500">{{ __('Date') }}</p>
-									<p class="text-sm font-semibold text-gray-900">{{ formatDate(originalInvoice.posting_date) }}</p>
-								</div>
-								<div class="text-end">
-									<p class="text-xs text-gray-500 mb-1">{{ __('Total') }}</p>
-									<p class="text-xl font-bold text-gray-900">
-										{{ formatCurrency(originalInvoice.grand_total) }}
-									</p>
-								</div>
-							</div>
-						</div>
-					</div>
-
-					<!-- Desktop Layout -->
-					<div class="hidden sm:flex items-start justify-between">
-						<div class="flex-1">
-							<div class="flex items-center gap-2">
-								<FeatherIcon name="file-text" class="w-5 h-5 text-blue-600" />
-								<h3 class="text-base font-bold text-gray-900">
-									{{ originalInvoice.name }}
-								</h3>
-								<span :class="['px-2 py-0.5 text-xs font-semibold rounded-full', getInvoiceStatusColor(originalInvoice)]">
-									{{ __(originalInvoice.status) }}
-								</span>
-							</div>
-							<div class="mt-3 grid grid-cols-2 gap-6">
-								<div class="text-start">
-									<p class="text-xs text-gray-500 mb-1">{{ __('Customer') }}</p>
-									<p class="text-sm font-semibold text-gray-900">{{ originalInvoice.customer_name }}</p>
-								</div>
-								<div class="text-start">
-									<p class="text-xs text-gray-500 mb-1">{{ __('Date') }}</p>
-									<p class="text-sm font-semibold text-gray-900">{{ formatDate(originalInvoice.posting_date) }}</p>
-								</div>
-							</div>
-						</div>
-						<div class="text-end ms-4">
-							<p class="text-xs text-gray-500 mb-1">{{ __('Total Amount') }}</p>
-							<p class="text-2xl font-bold text-gray-900">
-								{{ formatCurrency(originalInvoice.grand_total) }}
-							</p>
-						</div>
-					</div>
-				</div>
-
-				<!-- Return Items -->
-				<div v-if="originalInvoice">
-					<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-3 gap-2">
-						<label class="text-sm font-medium text-gray-700 text-start">
-							{{ __('Select Items to Return') }}
-						</label>
-						<div class="flex gap-2 self-end sm:self-auto">
-							<Button size="sm" variant="subtle" @click="selectAllFilteredItems">
-								<span class="text-xs whitespace-nowrap">{{ __('Select All') }}</span>
-							</Button>
-							<Button size="sm" variant="subtle" @click="deselectAllItems">
-								<span class="text-xs whitespace-nowrap">{{ __('Clear All') }}</span>
-							</Button>
-						</div>
-					</div>
-
-					<!-- Search bar for items (shown when more than 7 items) -->
-					<div v-if="returnItems.length > 7" class="mb-3 relative">
-						<input
-							v-model="itemSearchFilter"
-							type="text"
-							:placeholder="__('Search items by name or code...')"
-							class="w-full px-4 py-2.5 ps-10 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-						/>
-						<FeatherIcon name="search" class="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-					</div>
-
-					<div class="flex flex-col gap-2 max-h-96 overflow-y-auto pe-2">
-						<div
-							v-for="(item, index) in filteredReturnItems"
-							:key="index"
-							@click="toggleItemSelection(item)"
-							:class="[
-								'bg-white border rounded-lg p-3 transition-all duration-200 cursor-pointer',
-								item.selected
-									? 'border-blue-400 shadow-md bg-blue-50/30'
-									: 'border-gray-200 hover:border-gray-300 hover:shadow-sm'
-							]"
-						>
-							<!-- Desktop Layout -->
-							<div class="hidden sm:flex items-center gap-3">
-								<!-- Checkbox -->
-								<input
-									type="checkbox"
-									v-model="item.selected"
-									@click.stop
-									class="h-4 w-4 text-blue-600 rounded focus:ring-2 focus:ring-blue-500 cursor-pointer"
-								/>
-
-								<!-- Item Info -->
-								<div class="flex-1 min-w-0 text-start">
-									<h4 class="text-sm font-bold text-gray-900 truncate">
-										{{ item.item_name }}
-									</h4>
-									<p class="text-xs text-gray-500 mt-0.5">
-										{{ item.item_code }}
-									</p>
-									<p v-if="item.already_returned > 0" class="text-xs text-amber-600 mt-0.5">
-										{{ __('⚠️ {0} already returned', [item.already_returned]) }}
-									</p>
-								</div>
-
-								<!-- Quantity Controls -->
-								<div class="flex items-center gap-2 bg-gray-50 rounded-lg px-3 py-1.5 border border-gray-200" @click.stop>
-									<span class="text-xs font-medium text-gray-600">{{ __('Return Qty:') }}</span>
-									<div class="flex items-center gap-1.5">
-										<button
-											type="button"
-											@click.stop="decrementReturnQuantity(item)"
-											:disabled="!item.selected || item.return_qty <= 1"
-											class="flex-shrink-0 w-8 h-8 rounded-lg bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-bold text-lg transition-colors flex items-center justify-center border border-gray-300 disabled:opacity-50 disabled:cursor-not-allowed"
-										>−</button>
-										<input
-											v-model.number="item.return_qty"
-											:max="item.quantity"
-											:disabled="!item.selected"
-											type="number"
-											min="1"
-											step="1"
-											@change="normalizeItemQuantity(item)"
-											@blur="normalizeItemQuantity(item)"
-											class="w-12 px-1 py-1 border border-gray-300 rounded-lg text-sm text-center font-bold focus:ring-2 focus:ring-blue-500 focus:border-blue-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-										/>
-										<button
-											type="button"
-											@click.stop="incrementReturnQuantity(item)"
-											:disabled="!item.selected || item.return_qty >= item.quantity"
-											class="flex-shrink-0 w-8 h-8 rounded-lg bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-bold text-lg transition-colors flex items-center justify-center border border-gray-300 disabled:opacity-50 disabled:cursor-not-allowed"
-										>+</button>
-									</div>
-									<span class="text-xs font-semibold text-gray-700">{{ __('of {0}', [item.quantity], "item qty") }}</span>
-								</div>
-
-								<!-- Rate & Amount -->
-								<div class="text-center min-w-[100px]">
-									<p class="text-sm font-bold text-gray-900">
-										{{ formatCurrency((item.rate_with_tax || item.rate) * item.return_qty) }}
-									</p>
-									<p class="text-xs text-gray-500 mt-0.5 flex items-center gap-1 flex-wrap justify-center">
-										<span>@ {{ formatCurrency(item.price_list_rate || item.rate) }}/{{ item.uom }}</span>
-										<span v-if="item.discount_per_unit > 0" class="inline-flex items-center px-1 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">−{{ formatCurrency(item.discount_per_unit) }}</span>
-										<span v-if="item.tax_per_unit > 0 && item.tax_included_in_rate" class="inline-flex items-center px-1 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-700">{{ __('incl. {0} tax', [formatCurrency(item.tax_per_unit)]) }}</span>
-										<span v-else-if="item.tax_per_unit > 0" class="inline-flex items-center px-1 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-700">+{{ formatCurrency(item.tax_per_unit) }}</span>
-									</p>
-								</div>
-							</div>
-
-							<!-- Mobile Layout -->
-							<div class="sm:hidden flex flex-col gap-3">
-								<!-- Item Header with Checkbox and Name -->
-								<div class="flex items-start gap-3">
-									<input
-										type="checkbox"
-										v-model="item.selected"
-										@click.stop
-										class="h-5 w-5 mt-1 text-blue-600 rounded-md focus:ring-2 focus:ring-blue-500 cursor-pointer flex-shrink-0"
-									/>
-									<div class="flex-1 min-w-0 text-start">
-										<h4 class="text-sm font-semibold text-gray-900 leading-tight">
-											{{ item.item_name }}
-										</h4>
-										<p class="text-xs text-gray-500 mt-1">
-											{{ item.item_code }}
-										</p>
-										<p v-if="item.already_returned > 0" class="text-xs text-amber-600 mt-1">
-											{{ __('⚠️ {0} already returned', [item.already_returned]) }}
-										</p>
-									</div>
-								</div>
-
-								<!-- Quantity Controls -->
-								<div class="flex flex-col gap-2" @click.stop>
-									<div class="flex items-center justify-between">
-										<span class="text-xs font-medium text-gray-600 text-start">{{ __('Return Qty:') }}</span>
-										<span class="text-xs text-gray-500 text-end">{{ __('of {0}', [item.quantity], "item qty") }}</span>
-									</div>
-									<div class="flex items-center gap-2">
-										<button
-											@click.stop="decrementReturnQuantity(item)"
-											:disabled="!item.selected || item.return_qty <= 1"
-											class="flex-1 h-10 rounded-lg bg-white border-2 border-gray-300 flex items-center justify-center text-gray-700 active:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed font-bold text-xl"
-										>
-											−
-										</button>
-										<input
-											v-model.number="item.return_qty"
-											:max="item.quantity"
-											:disabled="!item.selected"
-											type="number"
-											min="1"
-											step="1"
-											@change="normalizeItemQuantity(item)"
-											@blur="normalizeItemQuantity(item)"
-											class="w-16 h-10 px-2 border-2 border-gray-300 rounded-lg text-lg text-center font-bold focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-										/>
-										<button
-											@click.stop="incrementReturnQuantity(item)"
-											:disabled="!item.selected || item.return_qty >= item.quantity"
-											class="flex-1 h-10 rounded-lg bg-white border-2 border-gray-300 flex items-center justify-center text-gray-700 active:bg-gray-100 disabled:opacity-30 disabled:cursor-not-allowed font-bold text-xl"
-										>
-											+
-										</button>
-									</div>
-								</div>
-
-								<!-- Price -->
-								<div class="flex items-center justify-between px-1 pt-2 border-t border-gray-100">
-									<span class="text-xs text-gray-600 text-start">{{ __('Amount:') }}</span>
-									<div class="text-end">
-										<p class="text-base font-bold text-gray-900">
-											{{ formatCurrency((item.rate_with_tax || item.rate) * item.return_qty) }}
-										</p>
-										<p class="text-xs text-gray-500 flex items-center gap-1 flex-wrap justify-end">
-											<span>@ {{ formatCurrency(item.price_list_rate || item.rate) }}/{{ item.uom }}</span>
-											<span v-if="item.discount_per_unit > 0" class="inline-flex items-center px-1 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">−{{ formatCurrency(item.discount_per_unit) }}</span>
-											<span v-if="item.tax_per_unit > 0 && item.tax_included_in_rate" class="inline-flex items-center px-1 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-700">{{ __('incl. {0} tax', [formatCurrency(item.tax_per_unit)]) }}</span>
-											<span v-else-if="item.tax_per_unit > 0" class="inline-flex items-center px-1 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-700">+{{ formatCurrency(item.tax_per_unit) }}</span>
-										</p>
-									</div>
-								</div>
-							</div>
-						</div>
-					</div>
-					<p v-if="returnItems.length === 0" class="text-center py-8 text-gray-500">
-						{{ __('No items available for return') }}
-					</p>
-				</div>
-
-				<!-- Payment Methods Selection -->
-				<div v-if="selectedItems.length > 0">
-					<!-- Credit Sale Return Notice -->
-					<div v-if="isOriginalCreditSale" class="bg-amber-50 rounded-xl p-4 border border-amber-200 mb-4 text-start">
-						<h4 class="text-sm font-bold text-amber-900 mb-1">{{ __('Credit Sale Return') }}</h4>
-						<p class="text-xs text-amber-800">
-							{{ __('This invoice was paid on account (credit sale). The return will reverse the accounts receivable balance. No cash refund will be processed.') }}
-						</p>
-					</div>
-
-					<!-- Add to Customer Credit Option (only for non-credit sales) -->
-					<div v-if="!isOriginalCreditSale" class="bg-emerald-50 rounded-xl p-4 border border-emerald-200 mb-4">
-						<label class="flex items-start gap-3 cursor-pointer">
-							<input
-								type="checkbox"
-								v-model="addToCustomerCredit"
-								class="mt-0.5 w-5 h-5 rounded border-emerald-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-							/>
-							<div class="flex-1 text-start">
-								<span class="text-sm font-bold text-emerald-900">{{ __('Add to Customer Credit Balance') }}</span>
-								<p class="text-xs text-emerald-700 mt-1">
-									{{ __('Instead of cash refund, add the return amount to customer credit balance for future purchases.') }}
-								</p>
-							</div>
-						</label>
-					</div>
-
-					<!-- Customer Credit Confirmation Notice -->
-					<div v-if="addToCustomerCredit && !isOriginalCreditSale" class="bg-emerald-100 rounded-xl p-4 border border-emerald-300 mb-4 text-start">
-						<div class="flex items-center gap-2 mb-2">
-							<FeatherIcon name="credit-card" class="w-5 h-5 text-emerald-600" />
-							<h4 class="text-sm font-bold text-emerald-900">{{ __('Credit Balance') }}</h4>
-						</div>
-						<p class="text-xs text-emerald-800 mb-2">
-							{{ __('The return amount will be added to the customer credit balance. No cash refund will be given.') }}
-						</p>
-						<div class="flex justify-between items-center text-sm">
-							<span class="text-emerald-700">{{ __('Amount to Credit:') }}</span>
-							<span class="font-bold text-emerald-900">{{ formatCurrency(returnTotal) }}</span>
-						</div>
-					</div>
-
-					<!-- Partially Paid Invoice Notice -->
-					<div v-if="isPartiallyPaid && !isOriginalCreditSale && !addToCustomerCredit" class="bg-blue-50 rounded-xl p-4 border border-blue-200 mb-4 text-start">
-						<h4 class="text-sm font-bold text-blue-900 mb-1">{{ __('Partially Paid Invoice') }}</h4>
-						<p class="text-xs text-blue-800 mb-2">
-							{{ __('This invoice was partially paid. The refund will be split proportionally.') }}
-						</p>
-						<div class="flex flex-col gap-1 text-xs">
-							<div class="flex justify-between items-center">
-								<span class="text-blue-700">{{ __('Cash Refund:') }}</span>
-								<span class="font-bold text-blue-900">{{ formatCurrency(maxRefundableAmount) }}</span>
-							</div>
-							<div v-if="creditAdjustmentAmount > 0" class="flex justify-between items-center">
-								<span class="text-blue-700">{{ __('Credit Adjustment:') }}</span>
-								<span class="font-bold text-blue-900">{{ formatCurrency(creditAdjustmentAmount) }}</span>
-							</div>
-						</div>
-					</div>
-
-					<!-- Regular Payment Methods (only for non-credit sales and not adding to customer credit) -->
-					<div v-if="!isOriginalCreditSale && !addToCustomerCredit">
-						<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-3 gap-2">
-							<label class="text-sm font-medium text-gray-700 text-start">
-								{{ __('Refund Payment Methods') }}
-							</label>
-							<Button size="sm" variant="subtle" @click="addPaymentRow" class="self-end sm:self-auto">
-								<span class="text-xs">{{ __('+ Add Payment') }}</span>
-							</Button>
-						</div>
-
-						<div class="flex flex-col gap-3">
-							<div
-								v-for="(payment, index) in refundPayments"
-								:key="index"
-								class="bg-white border border-gray-200 rounded-xl p-3 shadow-sm"
-							>
-								<!-- Desktop: Single Row | Mobile: Two Rows -->
-								<div class="flex flex-col sm:flex-row sm:items-center gap-3">
-									<!-- Payment Method -->
-									<div class="flex items-center gap-2 flex-1">
-										<div class="flex-shrink-0 w-10 h-10 rounded-lg bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center text-xl border border-blue-200">
-											{{ payment.mode_of_payment ? getPaymentIcon(payment.mode_of_payment) : '💰' }}
-										</div>
-										<select
-											v-model="payment.mode_of_payment"
-											:style="paymentSelectStyle"
-											class="payment-select flex-1 py-2.5 border border-gray-300 rounded-lg text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-white appearance-none cursor-pointer hover:border-gray-400 transition-colors ps-3 pe-10"
-										>
-											<option value="">{{ __('Select method...') }}</option>
-											<option v-for="method in paymentMethods" :key="method.mode_of_payment" :value="method.mode_of_payment">
-												{{ method.mode_of_payment }}
-											</option>
-										</select>
-									</div>
-									<!-- Amount with Counter -->
-									<div class="flex items-center gap-2 flex-1">
-										<button
-											@click="payment.amount = Math.max(0, (payment.amount || 0) - 1)"
-											type="button"
-											class="flex-shrink-0 w-10 h-10 sm:w-9 sm:h-9 rounded-lg bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-bold text-xl transition-colors flex items-center justify-center border border-gray-300"
-										>−</button>
-										<input
-											:value="payment.amount"
-											@input="payment.amount = parseFloat($event.target.value) || 0"
-											@focus="$event.target.select()"
-											type="text"
-											inputmode="decimal"
-											:placeholder="__('Amount')"
-											class="flex-1 min-w-0 px-3 py-2.5 text-base font-bold text-center border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 hover:border-gray-400 transition-colors"
-										/>
-										<button
-											@click="payment.amount = (payment.amount || 0) + 1"
-											type="button"
-											class="flex-shrink-0 w-10 h-10 sm:w-9 sm:h-9 rounded-lg bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-bold text-xl transition-colors flex items-center justify-center border border-gray-300"
-										>+</button>
-									</div>
-									<!-- Delete Button -->
-									<button
-										v-if="refundPayments.length > 1"
-										@click="removePaymentRow(index)"
-										class="hidden sm:flex flex-shrink-0 w-9 h-9 items-center justify-center text-red-500 hover:text-red-700 hover:bg-red-50 active:bg-red-100 rounded-lg transition-colors"
-										:title="__('Remove')"
-									>
-										<FeatherIcon name="trash-2" class="w-4 h-4" />
-									</button>
-								</div>
-								<!-- Mobile Delete Button -->
-								<button
-									v-if="refundPayments.length > 1"
-									@click="removePaymentRow(index)"
-									class="sm:hidden mt-2 w-full py-2 text-sm text-red-600 hover:bg-red-50 active:bg-red-100 rounded-lg transition-colors flex items-center justify-center gap-1"
-								>
-									<FeatherIcon name="trash-2" class="w-4 h-4" />
-									{{ __('Remove') }}
-								</button>
-							</div>
-						</div>
-
-						<!-- Payment Summary -->
-						<div class="mt-3 p-3 bg-gray-50 rounded-lg border border-gray-200">
-							<div class="flex items-center justify-between text-sm">
-								<span class="text-gray-600">{{ isPartiallyPaid ? __('Refundable Amount:') : __('Total Refund:') }}</span>
-								<span class="font-bold text-gray-900">{{ formatCurrency(isPartiallyPaid ? maxRefundableAmount : returnTotal) }}</span>
-							</div>
-							<div class="flex items-center justify-between text-sm mt-1">
-								<span class="text-gray-600">{{ __('Payment Total:') }}</span>
-								<span :class="[
-									'font-bold',
-									Math.abs(totalPaymentAmount - (isPartiallyPaid ? maxRefundableAmount : returnTotal)) < 0.01 ? 'text-green-600' : 'text-red-600'
-								]">
-									{{ formatCurrency(totalPaymentAmount) }}
-								</span>
-							</div>
-							<p v-if="Math.abs(totalPaymentAmount - (isPartiallyPaid ? maxRefundableAmount : returnTotal)) >= 0.01" class="mt-2 text-xs text-amber-600 text-start">
-								{{ isPartiallyPaid ? __('⚠️ Payment total must equal refundable amount') : __('⚠️ Payment total must equal refund amount') }}
-							</p>
-						</div>
-					</div>
-				</div>
-
-				<!-- Return Summary -->
-				<div v-if="selectedItems.length > 0" class="bg-gradient-to-br from-red-50 to-orange-50 rounded-xl p-4 sm:p-5 border border-red-200 shadow-sm">
-					<div class="flex items-center gap-2 mb-3">
-						<FeatherIcon name="corner-down-left" class="w-5 h-5 text-red-600 flex-shrink-0" />
-						<h3 class="text-sm font-bold text-gray-900">{{ __('Return Summary') }}</h3>
-					</div>
-					<div class="flex flex-col gap-2">
-						<div class="flex justify-between items-center">
-							<span class="text-sm text-gray-600">{{ __('Items to Return:') }}</span>
-							<span class="px-2 py-1 bg-white rounded-lg text-sm font-bold text-gray-900 border border-red-200">{{ selectedItems.length }}</span>
-						</div>
-						<!-- Breakdown for partially paid invoices -->
-						<template v-if="showPartialBreakdown">
-							<div class="flex justify-between items-center text-sm pt-2 border-t border-red-200">
-								<span class="text-gray-600">{{ __('Return Value:') }}</span>
-								<span class="font-medium text-gray-700">{{ formatCurrency(returnTotal) }}</span>
-							</div>
-							<div class="flex justify-between items-center text-sm">
-								<span class="text-gray-600">{{ __('Credit Adjustment:') }}</span>
-								<span class="font-medium text-gray-700">-{{ formatCurrency(creditAdjustmentAmount) }}</span>
-							</div>
-						</template>
-						<!-- Final refund amount -->
-						<div class="flex justify-between items-center pt-2 border-t border-red-200">
-							<span class="text-sm sm:text-base font-semibold text-gray-700">{{ __(summaryRefundLabel) }}</span>
-							<span class="text-xl sm:text-2xl font-bold text-red-600">{{ formatCurrency(summaryRefundAmount) }}</span>
-						</div>
-					</div>
-				</div>
-
-				<!-- Return Reason -->
-				<div v-if="selectedItems.length > 0">
-					<label class="block text-sm font-medium text-gray-700 mb-2 text-start">
-						{{ __('Return Reason') }} <span class="text-gray-400">({{ __('optional') }})</span>
-					</label>
-					<textarea
-						v-model="returnReason"
-						rows="3"
-						:placeholder="__('Enter reason for return (e.g., defective product, wrong item, customer request)...')"
-						class="w-full px-4 py-3 border border-gray-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 resize-none"
-					></textarea>
-				</div>
-			</div>
-		</template>
-		<template #actions>
-			<div class="flex flex-col w-full gap-2">
-				<p v-if="submitError" class="text-xs text-red-600">{{ submitError }}</p>
-				<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between w-full gap-2 sm:gap-3">
-					<p v-if="selectedItems.length > 0" class="text-xs text-gray-500 flex-shrink-0 order-2 sm:order-1">
-						{{ __('{0} item(s) selected', [selectedItems.length]) }}
-					</p>
-					<div class="flex gap-2 w-full sm:w-auto sm:ms-auto flex-shrink-0 order-1 sm:order-2">
-						<Button variant="subtle" @click="closeReturnModal" class="flex-1 sm:flex-initial">
-							<span class="text-sm">{{ __('Cancel') }}</span>
-						</Button>
-						<Button
-							variant="solid"
-							theme="red"
-							@click="handleCreateReturn"
-							:disabled="!canCreateReturn || isSubmitting"
-							:loading="isSubmitting"
-							class="flex-1 sm:flex-initial"
-						>
-							<span class="text-sm whitespace-nowrap">{{ __('Create Return') }}</span>
-						</Button>
-					</div>
-				</div>
-			</div>
-		</template>
-	</Dialog>
-
-	<!-- Error Dialog -->
-	<Dialog
-		v-model="errorDialog.visible"
-		:options="{ title: errorDialog.title, size: 'sm' }"
-	>
-		<template #body-content>
-			<div class="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
-				<FeatherIcon name="alert-triangle" class="h-5 w-5 flex-shrink-0 text-red-600" />
-				<div>
-					<p class="text-sm font-semibold text-red-700">{{ errorDialog.title }}</p>
-					<p class="mt-1 text-sm text-red-600 whitespace-pre-line">{{ errorDialog.message }}</p>
-				</div>
-			</div>
-		</template>
-		<template #actions>
-			<div class="flex justify-end w-full">
-				<Button variant="solid" theme="red" @click="closeErrorDialog">{{ __('OK') }}</Button>
-			</div>
-		</template>
-	</Dialog>
+	</WaDialog>
 
 	<!-- Return Period Expired Dialog -->
-	<Dialog
-		v-model="returnExpiredDialog.visible"
-		:options="{ title: __('Return Period Expired'), size: 'md' }"
-	>
-		<template #body-content>
-			<div class="flex flex-col items-center text-center py-4">
-				<!-- Clock/Calendar Icon -->
-				<div class="w-16 h-16 rounded-full bg-orange-100 flex items-center justify-center mb-4">
-					<FeatherIcon name="clock" class="w-8 h-8 text-orange-600" />
-				</div>
-
-				<!-- Invoice Number -->
-				<h3 class="text-lg font-bold text-gray-900 mb-2">{{ returnExpiredDialog.invoiceName }}</h3>
-
-				<!-- Main Message -->
-				<p class="text-gray-600 mb-4">
-					{{ __('This invoice cannot be returned because the return period has expired.') }}
-				</p>
-
-				<!-- Details Box -->
-				<div class="w-full bg-gray-50 rounded-lg p-4 space-y-2">
-					<div class="flex justify-between text-sm">
-						<span class="text-start text-gray-500">{{ __('Invoice Date') }}</span>
-						<span class="text-end font-medium text-gray-900">{{ returnExpiredDialog.invoiceDate }}</span>
-					</div>
-					<div class="flex justify-between text-sm">
-						<span class="text-start text-gray-500">{{ __('Days Since Purchase') }}</span>
-						<span class="text-end font-medium text-red-600">{{ returnExpiredDialog.daysSince }} {{ __('days') }}</span>
-					</div>
-					<div class="flex justify-between text-sm">
-						<span class="text-start text-gray-500">{{ __('Return Allowed Within') }}</span>
-						<span class="text-end font-medium text-gray-900">{{ returnExpiredDialog.allowedDays }} {{ __('days') }}</span>
-					</div>
-				</div>
-
-				<!-- Help Text -->
-				<p class="text-xs text-gray-500 mt-4">
-					{{ __('Please contact your manager if you need to process this return.') }}
-				</p>
-			</div>
+	<WaDialog v-model="returnExpiredDialog.visible" class="docs-exp" :title="__('Return Period Expired')">
+		<p class="docs-exp__no"><WaIcon name="clock" size="md" /><b class="num">{{ returnExpiredDialog.invoiceName }}</b></p>
+		<p>{{ __('This invoice cannot be returned because the return period has expired.') }}</p>
+		<dl class="docs-dl">
+			<div><dt>{{ __('Invoice Date') }}</dt><dd class="num">{{ returnExpiredDialog.invoiceDate }}</dd></div>
+			<div><dt>{{ __('Days Since Purchase') }}</dt><dd><span class="num">{{ returnExpiredDialog.daysSince }}</span> {{ __('days') }}</dd></div>
+			<div><dt>{{ __('Return Allowed Within') }}</dt><dd><span class="num">{{ returnExpiredDialog.allowedDays }}</span> {{ __('days') }}</dd></div>
+		</dl>
+		<p class="panel__note">{{ __('Please contact your manager if you need to process this return.') }}</p>
+		<template #foot="{ close }">
+			<button type="button" class="btn btn--pri docs-end" data-autofocus @click="close">{{ __('OK') }}</button>
 		</template>
-	</Dialog>
+	</WaDialog>
 </template>
 
 <script setup>
+import LoadingSpinner from "@/components/common/LoadingSpinner.vue"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
+import { methodIcon, statusTone } from "@/components/invoices/docs"
+import { useDisplay } from "@/composables/useDisplay"
+import { useFormatters } from "@/composables/useFormatters"
 import { useOfflineStatus } from "@/composables/useOfflineStatus"
 import { useToast } from "@/composables/useToast"
 import { usePOSSettingsStore } from "@/stores/posSettings"
-import { getPaymentIcon } from "@/utils/payment"
 import {
 	DEFAULT_CURRENCY,
-	DEFAULT_LOCALE,
 	formatCurrency as formatCurrencyUtil,
 	roundCurrency,
 } from "@/utils/currency"
-import { getInvoiceStatusColor } from "@/utils/invoice"
-import { Button, Dialog, FeatherIcon, createResource } from "frappe-ui"
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue"
+import { createResource } from "frappe-ui"
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from "vue"
 
 const { showSuccess, showError, showWarning } = useToast()
 const { isOffline } = useOfflineStatus()
 const settingsStore = usePOSSettingsStore()
+const { formatQuantity, formatDate } = useFormatters()
+const { density } = useDisplay()
+// On touch screens a focused field opens the keyboard over the list
+const byFinger = computed(() => density.value === "comfortable")
 
 // ============================================
 // Constants (hoisted for performance)
 // ============================================
 const INVOICE_PATTERN = /^(ACC-SINV|SINV|SI|INV|ACC)/i
 const INVOICE_FORMAT_PATTERN = /^\d{4,}$/
-const DATE_FORMAT_OPTIONS = { year: "numeric", month: "short", day: "numeric" }
-const MAX_SUGGESTIONS = 8
 const SEARCH_DEBOUNCE_MS = 300
-const MIN_SEARCH_LENGTH = 2
+// Saved as the remarks of the return, like a typed reason
+const REASONS = [__("Damaged"), __("Wrong item"), __("Changed mind")]
 const MIN_SERVER_SEARCH_LENGTH = 4
 
 const props = defineProps({
@@ -799,12 +319,6 @@ const props = defineProps({
 })
 
 const emit = defineEmits(["update:modelValue", "return-created"])
-
-// Computed getter/setter for v-model pattern (per codebase standard)
-const showDialog = computed({
-	get: () => props.modelValue,
-	set: (val) => emit("update:modelValue", val),
-})
 
 // State
 const originalInvoice = ref(null)
@@ -823,10 +337,13 @@ const isSubmitting = ref(false)
 // When true, return amount is added to customer credit balance instead of cash refund
 const addToCustomerCredit = ref(false)
 
-// Autocomplete state
+// Search step
 const invoiceSearchInput = ref(null)
-const showSuggestions = ref(false)
-const selectedSuggestionIndex = ref(-1)
+const listRef = ref(null)
+const itemsRef = ref(null)
+const activeIndex = ref(-1)
+const reasonInput = ref(null)
+const writingReason = ref(false)
 
 // Invoice payment tracking
 const isOriginalCreditSale = ref(false)
@@ -835,12 +352,12 @@ const originalPaidAmount = ref(0)
 const originalOutstandingAmount = ref(0)
 
 // UI state
-const errorDialog = reactive({
-	visible: false,
-	title: __("Validation Error"),
-	message: "",
-})
 const returnModal = reactive({ visible: false })
+// With a preselected invoice there is no search step: nothing shows until it is checked
+const isOpen = computed(
+	() => returnModal.visible || (props.modelValue && !props.preselectedInvoice?.name),
+)
+const searchLocked = computed(() => isOffline.value || !settingsStore.allowReturn)
 const returnExpiredDialog = reactive({
 	visible: false,
 	invoiceName: "",
@@ -913,6 +430,7 @@ const loadPaymentMethodsResource = createResource({
 			// returns. See initializePaymentsFromInvoice() JSDoc for details.
 			if (originalInvoice.value) {
 				initializePaymentsFromInvoice()
+				syncSinglePayment()
 			}
 		}
 	},
@@ -948,6 +466,7 @@ const fetchInvoiceResource = createResource({
 				originalInvoice.value = null
 				preparedReturnDoc.value = null
 				returnItems.value = []
+				leaveReturnStep()
 				return
 			}
 
@@ -1016,7 +535,7 @@ const fetchInvoiceResource = createResource({
 	onError(error) {
 		console.error("Error fetching invoice:", error)
 		// Close the return modal since we can't proceed
-		returnModal.visible = false
+		leaveReturnStep()
 		// Extract and show the actual error message (e.g., return period expired)
 		const errorMsg = extractErrorMessage(
 			error,
@@ -1114,7 +633,6 @@ const createReturnResource = createResource({
 		const errorMsg = extractErrorMessage(error)
 		submitError.value = errorMsg
 		console.error("Error creating return - full error object:", error)
-		openErrorDialog(errorMsg)
 	},
 })
 
@@ -1136,18 +654,16 @@ onUnmounted(() => {
 })
 
 // Watchers
+let openedFor = null // Preselected invoice handled when the dialog opened
 watch(
 	() => props.modelValue,
 	(val) => {
 		if (val) {
-			// If a preselected invoice is provided, skip showing the invoice list dialog
-			// and go directly to the Process Return modal
-			if (props.preselectedInvoice?.name) {
-				// Don't show the main dialog with invoice list - go directly to return modal
-				showDialog.value = false
-				checkValidityAndOpenModal(props.preselectedInvoice.name, true)
+			openedFor = props.preselectedInvoice?.name || null
+			if (openedFor) {
+				// Skip the search step
+				checkValidityAndOpenModal(openedFor, true)
 			} else {
-				// Normal flow - show the invoice selection dialog
 				loadInvoicesResource.reload()
 			}
 		} else {
@@ -1165,9 +681,10 @@ watch(
 		if (
 			props.modelValue &&
 			newInvoice?.name &&
-			newInvoice.name !== oldInvoice?.name
+			newInvoice.name !== oldInvoice?.name &&
+			newInvoice.name !== openedFor
 		) {
-			showDialog.value = false
+			openedFor = newInvoice.name
 			checkValidityAndOpenModal(newInvoice.name, true)
 		}
 	},
@@ -1244,18 +761,32 @@ const creditAdjustmentAmount = computed(() =>
 const showPartialBreakdown = computed(
 	() => isPartiallyPaid.value && !isOriginalCreditSale.value,
 )
-const summaryRefundLabel = computed(() =>
-	showPartialBreakdown.value ? "Cash Refund:" : "Refund Amount:",
-)
+const sumLabel = computed(() => {
+	if (isOriginalCreditSale.value) return __("Off the customer's debt")
+	if (addToCustomerCredit.value) return __("Customer Credit")
+	return __("Refund to customer")
+})
 const summaryRefundAmount = computed(() =>
 	showPartialBreakdown.value ? maxRefundableAmount.value : returnTotal.value,
 )
 
-// Cache RTL direction check (only needs to run once per session)
-const isRTL = document.documentElement.dir === "rtl"
-const paymentSelectStyle = {
-	backgroundPosition: isRTL ? "left 12px center" : "right 12px center",
-}
+// What the refund methods must add up to
+const refundTarget = computed(() => (isPartiallyPaid.value ? maxRefundableAmount.value : returnTotal.value))
+const paymentsMatch = computed(() => Math.abs(totalPaymentAmount.value - refundTarget.value) < 0.01)
+
+const allSelected = computed(
+	() =>
+		filteredReturnItems.value.length > 0 &&
+		filteredReturnItems.value.every((item) => item.selected && item.return_qty === item.quantity),
+)
+
+const originalModes = computed(() => new Set((originalInvoice.value?.payments || []).map((p) => p.mode_of_payment)))
+const methodChoices = computed(() => {
+	const modes = paymentMethods.value.map((m) => m.mode_of_payment)
+	// Profile methods not loaded: offer what the invoice was paid with
+	return modes.length ? modes : refundPayments.value.map((p) => p.mode_of_payment).filter(Boolean)
+})
+const isSplit = computed(() => !addToCustomerCredit.value && refundPayments.value.length > 1)
 
 const canCreateReturn = computed(() => {
 	if (!settingsStore.allowReturn) return false
@@ -1307,12 +838,6 @@ const filteredInvoiceList = computed(() => {
 	return filterInvoicesByTerm(invoiceList.value, normalizedSearchTerm.value)
 })
 
-// Autocomplete suggestions - reuses filtered list, just limits results
-const searchSuggestions = computed(() => {
-	if (normalizedSearchTerm.value.length < MIN_SEARCH_LENGTH) return []
-	return filteredInvoiceList.value.slice(0, MAX_SUGGESTIONS)
-})
-
 // Debounce timer for server search (will be cleaned up on unmount)
 let serverSearchTimeout = null
 
@@ -1347,15 +872,16 @@ watch(normalizedSearchTerm, (searchTerm) => {
 })
 
 // Auto-populate payment amount when return total changes (single payment only)
-watch(returnTotal, (newTotal) => {
-	if (!returnModal.visible || !showDialog.value || isOriginalCreditSale.value)
-		return
-	if (refundPayments.value.length !== 1 || newTotal <= 0) return
+watch(returnTotal, syncSinglePayment)
+
+function syncSinglePayment() {
+	if (!returnModal.visible || isOriginalCreditSale.value) return
+	if (refundPayments.value.length !== 1 || returnTotal.value <= 0) return
 
 	refundPayments.value[0].amount = isPartiallyPaid.value
 		? roundCurrency(maxRefundableAmount.value)
-		: newTotal
-})
+		: returnTotal.value
+}
 
 // Methods
 function extractErrorMessage(
@@ -1386,22 +912,12 @@ function extractErrorMessage(
 	return fallbackMessage
 }
 
-function openErrorDialog(message, title = __("Validation Error")) {
-	Object.assign(errorDialog, { visible: true, title, message })
-}
-
-function closeErrorDialog() {
-	errorDialog.visible = false
-}
-
 function normalizeItemQuantity(item) {
 	const maxQuantity = Number(item.quantity) || 0
 	const currentQuantity = Number(item.return_qty)
-	const validQuantity = Number.isFinite(currentQuantity) ? currentQuantity : 1
-	item.return_qty = Math.max(
-		1,
-		Math.min(validQuantity, maxQuantity || validQuantity),
-	)
+	// Weighed items are returned in fractions (0.5 kg), so only zero and below fall back to one
+	const validQuantity = currentQuantity > 0 ? currentQuantity : 1
+	item.return_qty = Math.min(validQuantity, maxQuantity || validQuantity)
 }
 
 function validateSelectedItems() {
@@ -1421,16 +937,45 @@ function validateSelectedItems() {
 		[errorDetails],
 	)
 	submitError.value = errorMessage
-	openErrorDialog(errorMessage)
 	return false
 }
 
 function addPaymentRow() {
-	refundPayments.value.push({ mode_of_payment: "", amount: 0 })
+	// The next unused method is ready: usually only the amount is left to type
+	const used = new Set(refundPayments.value.map((payment) => payment.mode_of_payment))
+	refundPayments.value.push({ mode_of_payment: methodChoices.value.find((method) => !used.has(method)) || "", amount: 0 })
 }
 
 function removePaymentRow(paymentIndex) {
 	refundPayments.value.splice(paymentIndex, 1)
+	syncSinglePayment()
+}
+
+function fillRest(payment) {
+	const others = totalPaymentAmount.value - (Number(payment.amount) || 0)
+	payment.amount = Math.max(0, roundCurrency(refundTarget.value - others))
+}
+
+function isMethodOn(method) {
+	return !addToCustomerCredit.value && !isSplit.value && refundPayments.value[0]?.mode_of_payment === method
+}
+
+/** One tap refunds everything with this method */
+function chooseMethod(method) {
+	addToCustomerCredit.value = false
+	refundPayments.value = [{ mode_of_payment: method, amount: refundTarget.value }]
+}
+
+function pickReason(reason) {
+	const same = !writingReason.value && returnReason.value === reason
+	writingReason.value = false
+	returnReason.value = same ? "" : reason
+}
+
+function writeReason() {
+	if (!writingReason.value) returnReason.value = ""
+	writingReason.value = true
+	nextTick(() => reasonInput.value?.focus())
 }
 
 /**
@@ -1521,7 +1066,7 @@ function handleValidityResponse(validity) {
  * Opens return modal after fetching invoice details
  */
 function openReturnModal(invoice) {
-	submitError.value = ""
+	resetReturn()
 	fetchInvoiceResource.fetch({
 		invoice_name: invoice.name,
 		pos_opening_shift: props.posOpeningShift,
@@ -1540,11 +1085,9 @@ async function checkValidityAndOpenModal(invoiceName, fallbackOnError = false) {
 			invoice_name: invoiceName,
 		})
 		if (handleValidityResponse(validity)) {
-			fetchInvoiceResource.fetch({
-				invoice_name: invoiceName,
-				pos_opening_shift: props.posOpeningShift,
-			})
-			returnModal.visible = true
+			openReturnModal({ name: invoiceName })
+		} else {
+			leaveReturnStep()
 		}
 	} catch (error) {
 		console.error("Error checking invoice validity:", error)
@@ -1573,6 +1116,27 @@ function closeReturnModal() {
 	emit("update:modelValue", false)
 }
 
+/** Back to the search step, or out when the invoice was chosen elsewhere */
+function leaveReturnStep() {
+	if (props.preselectedInvoice?.name) closeReturnModal()
+	else returnModal.visible = false
+}
+
+function goBack() {
+	leaveReturnStep()
+	resetReturn()
+	if (!byFinger.value) nextTick(() => invoiceSearchInput.value?.focus())
+}
+
+watch(originalInvoice, (invoice) => {
+	if (invoice && !byFinger.value) nextTick(() => itemsRef.value?.querySelector(".shift-step__in")?.focus({ preventScroll: true }))
+})
+
+function toggleAll() {
+	if (allSelected.value) deselectAllItems()
+	else selectAllFilteredItems()
+}
+
 function selectAllFilteredItems() {
 	filteredReturnItems.value.forEach((item) => {
 		item.selected = true
@@ -1588,9 +1152,7 @@ function deselectAllItems() {
 
 function toggleItemSelection(item) {
 	item.selected = !item.selected
-	if (item.selected && item.return_qty === 0) {
-		item.return_qty = item.quantity
-	}
+	if (item.selected) item.return_qty = item.quantity
 }
 
 function handleKeyboardShortcuts(event) {
@@ -1612,19 +1174,33 @@ function handleKeyboardShortcuts(event) {
 		event.preventDefault()
 		handleCreateReturn()
 	}
-	if (event.key === "Escape") closeReturnModal()
 }
 
-function incrementReturnQuantity(item) {
-	if (item.return_qty < item.quantity) {
-		item.return_qty++
+// The counter starts at 0 = not returned; anything above selects the item
+function stepUp(item) {
+	if (!item.selected) {
+		item.selected = true
+		item.return_qty = 1
+		normalizeItemQuantity(item)
+	} else {
+		item.return_qty = Math.min(item.return_qty + 1, item.quantity)
 	}
 }
 
-function decrementReturnQuantity(item) {
-	if (item.return_qty > 1) {
-		item.return_qty--
-	}
+function stepDown(item) {
+	if (item.return_qty > 1) item.return_qty = Math.max(1, item.return_qty - 1)
+	else item.selected = false
+}
+
+function typeQuantity(item, event) {
+	const value = Number.parseFloat(event.target.value)
+	item.selected = value > 0
+	if (item.selected) item.return_qty = value
+}
+
+function commitQuantity(item, event) {
+	if (item.selected) normalizeItemQuantity(item)
+	event.target.value = item.selected ? item.return_qty : ""
 }
 
 async function handleCreateReturn() {
@@ -1632,7 +1208,6 @@ async function handleCreateReturn() {
 	if (!hasOpenShift.value) {
 		const message = __("Open a shift before creating a return invoice.")
 		submitError.value = message
-		openErrorDialog(message)
 		return
 	}
 
@@ -1655,212 +1230,78 @@ async function handleCreateReturn() {
 		if (!submitError.value) {
 			const errorMsg = extractErrorMessage(error)
 			submitError.value = errorMsg
-			openErrorDialog(errorMsg)
 		}
 	} finally {
 		isSubmitting.value = false
 	}
 }
 
-function resetForm() {
-	// Reset invoice and return document state
+/** Clears the chosen invoice; the search list stays */
+function resetReturn() {
 	originalInvoice.value = null
 	preparedReturnDoc.value = null
 	returnItems.value = []
 	returnReason.value = ""
+	writingReason.value = false
 	refundPayments.value = []
-
-	// Reset list and search state
-	invoiceList.value = []
-	invoiceListFilter.value = ""
 	itemSearchFilter.value = ""
 
-	// Reset submission state
 	submitError.value = ""
 	isSubmitting.value = false
-
-	// Reset modal/dialog state
-	returnModal.visible = false
-	errorDialog.visible = false
-	errorDialog.message = ""
 
 	// Reset payment tracking state
 	isOriginalCreditSale.value = false
 	isPartiallyPaid.value = false
 	originalPaidAmount.value = 0
 	originalOutstandingAmount.value = 0
-
-	// Reset customer credit option
 	addToCustomerCredit.value = false
 }
 
-// Date formatter instance (reused for performance)
-const dateFormatter = new Intl.DateTimeFormat(DEFAULT_LOCALE, DATE_FORMAT_OPTIONS)
-
-function formatDate(dateStr) {
-	if (!dateStr) return ""
-	return dateFormatter.format(new Date(dateStr))
+function resetForm() {
+	resetReturn()
+	invoiceList.value = []
+	invoiceListFilter.value = ""
+	activeIndex.value = -1
+	returnModal.visible = false
 }
 
 function formatCurrency(amount) {
 	return formatCurrencyUtil(Number.parseFloat(amount || 0), props.currency)
 }
 
-// Autocomplete handler functions
-function onSearchInput() {
-	showSuggestions.value = true
-	selectedSuggestionIndex.value = -1
+// --- Search step ------------------------------------------------------------
+function moveActive(step) {
+	const count = filteredInvoiceList.value.length
+	if (!count) return
+	activeIndex.value = (Math.max(activeIndex.value, step > 0 ? -1 : 0) + step + count) % count
+	nextTick(() => listRef.value?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" }))
 }
 
-function showSuggestionsOnFocus() {
-	if (normalizedSearchTerm.value.length >= MIN_SEARCH_LENGTH) {
-		showSuggestions.value = true
-	}
+function pickInvoice(invoice) {
+	// A searched invoice may be too old: check the return period first
+	if (normalizedSearchTerm.value) checkValidityAndOpenModal(invoice.name, true)
+	else openReturnModal(invoice)
 }
 
-function onSearchBlur() {
-	// Delay to allow click on suggestion to register
-	setTimeout(() => {
-		showSuggestions.value = false
-		selectedSuggestionIndex.value = -1
-	}, 200)
+function openActiveOrSearch() {
+	const list = filteredInvoiceList.value
+	const term = normalizedSearchTerm.value.toLowerCase()
+	const hit =
+		list[activeIndex.value] ||
+		(term && (list.find((inv) => inv.name.toLowerCase() === term) || (list.length === 1 && list[0])))
+	if (hit) pickInvoice(hit)
+	else searchInvoiceDirectly()
 }
 
-function navigateSuggestion(direction) {
-	if (!showSuggestions.value || searchSuggestions.value.length === 0) return
-
-	const maxIndex = searchSuggestions.value.length - 1
-	let newIndex = selectedSuggestionIndex.value + direction
-
-	if (newIndex < -1) newIndex = maxIndex
-	if (newIndex > maxIndex) newIndex = -1
-
-	selectedSuggestionIndex.value = newIndex
-}
-
-function selectSuggestionOrSearch() {
-	if (
-		selectedSuggestionIndex.value >= 0 &&
-		selectedSuggestionIndex.value < searchSuggestions.value.length
-	) {
-		// Select the highlighted suggestion
-		selectSuggestion(searchSuggestions.value[selectedSuggestionIndex.value])
-	} else if (invoiceListFilter.value?.trim()) {
-		// No suggestion selected, try direct search
-		closeSuggestions()
-		searchInvoiceDirectly()
-	}
-}
-
-async function selectSuggestion(invoice) {
-	closeSuggestions()
-	invoiceListFilter.value = invoice.name
-	// Check validity first, with fallback to direct open on error
-	await checkValidityAndOpenModal(invoice.name, true)
-}
-
-function closeSuggestions() {
-	showSuggestions.value = false
-	selectedSuggestionIndex.value = -1
+function onSearchEscape(event) {
+	if (!invoiceListFilter.value) return // The dialog closes
+	event.preventDefault()
+	clearSearch()
 }
 
 function clearSearch() {
 	invoiceListFilter.value = ""
-	closeSuggestions()
+	activeIndex.value = -1
 	invoiceSearchInput.value?.focus()
 }
-
-// ============================================
-// UX Enhancement Helper Functions
-// ============================================
-
-/**
- * Escape special regex characters in a string
- */
-function escapeRegex(str) {
-	return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-}
-
-/**
- * Highlight search matches in text with yellow background
- */
-function highlightSearchMatch(text, searchTerm) {
-	if (!text || !searchTerm) return text
-	const escaped = escapeRegex(searchTerm.trim())
-	if (!escaped) return text
-	const regex = new RegExp(`(${escaped})`, "gi")
-	return text.replace(regex, '<mark class="search-highlight">$1</mark>')
-}
 </script>
-
-<style scoped>
-/* Custom scrollbar for items list */
-.overflow-y-auto::-webkit-scrollbar {
-	width: 8px;
-}
-
-.overflow-y-auto::-webkit-scrollbar-track {
-	background: #f1f1f1;
-	border-radius: 4px;
-}
-
-.overflow-y-auto::-webkit-scrollbar-thumb {
-	background: #cbd5e1;
-	border-radius: 4px;
-}
-
-.overflow-y-auto::-webkit-scrollbar-thumb:hover {
-	background: #94a3b8;
-}
-
-/* Smooth transitions */
-input[type="number"]::-webkit-inner-spin-button,
-input[type="number"]::-webkit-outer-spin-button {
-	opacity: 1;
-}
-
-/* Payment select dropdown - arrow icon via background-image, position handled by inline style */
-.payment-select {
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%236B7280'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
-	background-repeat: no-repeat;
-	background-size: 20px;
-}
-
-/* Skeleton loading animation */
-.skeleton-pulse {
-	animation: skeleton-pulse 1.5s ease-in-out infinite;
-}
-
-@keyframes skeleton-pulse {
-	0%, 100% {
-		opacity: 1;
-	}
-	50% {
-		opacity: 0.4;
-	}
-}
-
-.skeleton-card {
-	animation: skeleton-fade-in 0.3s ease-out;
-}
-
-@keyframes skeleton-fade-in {
-	from {
-		opacity: 0;
-		transform: translateY(4px);
-	}
-	to {
-		opacity: 1;
-		transform: translateY(0);
-	}
-}
-
-/* Search highlight styling */
-:deep(.search-highlight) {
-	background-color: #fef08a;
-	padding: 0 2px;
-	border-radius: 2px;
-	font-weight: 600;
-}
-
-</style>

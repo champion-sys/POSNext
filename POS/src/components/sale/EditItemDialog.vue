@@ -1,297 +1,170 @@
 <template>
-	<!-- Custom Modal matching frappe-ui Dialog styling -->
-	<!-- Uses @click.self pattern to properly handle teleported SelectInput dropdowns -->
-	<Teleport to="body">
-		<Transition name="dialog">
-			<div
-				v-if="show"
-				class="fixed inset-0 bg-black/20 dark:bg-black/70 overflow-y-auto dialog-overlay outline-none z-dialog-overlay"
-				@click.self="cancel"
-			>
-				<div class="flex min-h-screen flex-col items-center justify-center px-4 py-4 text-center">
-					<Transition name="dialog-content">
-						<div
-							v-if="show"
-							class="my-8 inline-block w-full max-w-md transform overflow-hidden rounded-xl bg-white text-left align-middle shadow-xl dialog-content z-dialog-content"
+	<WaDialog v-model="show" raw class="line-dlg ln2" :aria-label="__('Edit Item Details')" @keydown="handleDialogKeydown">
+		<template v-if="localItem">
+			<div class="dlg__head ln2-head">
+				<span class="ln2-pic">
+					<img v-if="localItem.image" :src="localItem.image" alt="" />
+					<WaIcon v-else name="image" size="md" />
+				</span>
+				<div class="ln2-t">
+					<h2 class="dlg__title" :title="localItem.item_name">{{ localItem.item_name }}</h2>
+					<span><span class="num">{{ localItem.item_code }}</span> · <span class="num">{{ formatCurrency(localItem.price_list_rate || localItem.rate) }}</span> / {{ localItem.stock_uom || __("Nos", null, "UOM") }}</span>
+				</div>
+				<button type="button" class="btn btn--ghost btn--icon" :aria-label="__('Close')" @click="cancel"><WaIcon name="x" /></button>
+			</div>
+
+			<div class="ln2-body">
+				<div class="ln2-f">
+					<span class="ln2-l"><b>{{ __("Quantity") }} <em>({{ localUom }})</em></b></span>
+					<div v-if="isSerialItem" class="ln2-ro"><span class="num">{{ localSerials.length }}</span><small>{{ __("From serial numbers") }}</small></div>
+					<div v-else-if="localItem.is_resolved_barcode" class="ln2-ro"><span class="num">{{ localQuantity }}</span><small>{{ __("Locked") }}</small></div>
+					<div v-else class="step step--light ln2-step">
+						<button type="button" :aria-label="__('Decrease quantity')" @click="decrementQuantity"><WaIcon name="minus" /></button>
+						<input
+							ref="qtyInput"
+							v-model.number="localQuantity"
+							class="num"
+							type="number"
+							min="0.0001"
+							step="any"
+							inputmode="decimal"
+							:aria-label="__('Quantity')"
+							@focus="$event.target.select()"
+							@input="handleQuantityInput"
+							@blur="handleQuantityBlur"
+						/>
+						<button type="button" :aria-label="__('Increase quantity')" @click="incrementQuantity"><WaIcon name="plus2" /></button>
+					</div>
+				</div>
+
+				<div class="ln2-f">
+					<span class="ln2-l"><b>{{ __("Unit price") }}</b><small v-if="canEditRate">P</small></span>
+					<label v-if="canEditRate" class="field ln2-in">
+						<input
+							ref="rateInput"
+							v-model.number="localRate"
+							class="num"
+							type="number"
+							min="0"
+							step="0.01"
+							inputmode="decimal"
+							:aria-label="__('Unit price')"
+							@focus="$event.target.select()"
+							@input="calculateTotals"
+						/>
+						<small>{{ currencySymbol }}</small>
+					</label>
+					<div v-else class="ln2-ro" :title="rateEditDisabledReason"><span class="num">{{ localRate }}</span><small>{{ currencySymbol }}</small></div>
+					<small v-if="hasPricingRules && settingsStore.allowUserToEditRate" class="ln2-why"><WaIcon name="lock" size="xs" />{{ __("Locked (offer applied)") }}</small>
+				</div>
+
+				<div v-if="localItem.is_resolved_barcode || uomOptions.length > 1" class="ln2-f ln2-f--wide">
+					<span class="ln2-l"><b>{{ __("Unit") }}</b><small v-if="!localItem.is_resolved_barcode">U</small></span>
+					<div v-if="localItem.is_resolved_barcode" class="ln2-ro"><b>{{ localUom }}</b><small>{{ __("Locked") }}</small></div>
+					<div v-else-if="uomOptions.length <= 3" class="ln2-uoms" role="radiogroup" :aria-label="__('Unit')">
+						<button
+							v-for="option in uomOptions"
+							:key="option.value"
+							type="button"
+							role="radio"
+							:aria-checked="localUom === option.value"
+							:class="{ 'is-on': localUom === option.value }"
+							@click="localUom = option.value"
 						>
-							<!-- Header - matching frappe-ui Dialog style -->
-							<div class="bg-white px-4 pb-6 pt-5 sm:px-6">
-								<div class="flex">
-									<div class="w-full flex-1">
-										<div class="mb-6 flex items-center justify-between">
-											<div class="flex items-center space-x-2">
-												<h3 class="text-2xl font-semibold leading-6 text-gray-900">
-													{{ __('Edit Item Details') }}
-												</h3>
-											</div>
-											<button
-												type="button"
-												@click="cancel"
-												class="rounded-md p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition-colors"
-											>
-												<FeatherIcon name="x" class="h-4 w-4" />
-											</button>
-										</div>
+							<b>{{ option.label }}</b>
+							<small v-if="getConversionFactorForUom(option.value) !== 1"><span class="num">{{ getConversionFactorForUom(option.value) }}</span> {{ localItem.stock_uom }}</small>
+						</button>
+					</div>
+					<SelectInput v-else v-model="localUom" :options="uomOptions" />
+				</div>
 
-										<!-- Body Content -->
-										<div v-if="localItem" class="flex flex-col gap-4">
-											<!-- Item Header -->
-											<div class="flex items-center gap-3 pb-4 border-b border-gray-200">
-												<!-- Item Image -->
-												<div class="w-16 h-16 bg-gray-100 rounded-lg flex-shrink-0 flex items-center justify-center overflow-hidden">
-													<img
-														v-if="localItem.image"
-														:src="localItem.image"
-														:alt="localItem.item_name"
-														class="w-full h-full object-cover"
-													/>
-													<svg
-														v-else
-														class="h-8 w-8 text-gray-400"
-														fill="none"
-														stroke="currentColor"
-														viewBox="0 0 24 24"
-													>
-														<path
-															stroke-linecap="round"
-															stroke-linejoin="round"
-															stroke-width="2"
-															d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-														/>
-													</svg>
-												</div>
-												<!-- Item Info -->
-												<div class="flex-1 min-w-0">
-													<h3 class="text-base font-semibold text-gray-900 truncate">
-														{{ localItem.item_name }}
-													</h3>
-													<p class="text-sm text-gray-500 truncate">
-														{{ formatCurrency(localItem.price_list_rate || localItem.rate) }} / {{ localItem.stock_uom || __('Nos', null, 'UOM') }}
-													</p>
-												</div>
-											</div>
+				<div v-if="warehouseOptions.length > 1" class="ln2-f ln2-f--wide">
+					<span class="ln2-l"><b>{{ __("Warehouse") }}</b></span>
+					<SelectInput v-model="localWarehouse" :options="warehouseOptions" @change="handleWarehouseChange" />
+				</div>
 
-											<!-- Two Column Layout for Quantity, UOM, Rate, Warehouse -->
-											<div class="grid grid-cols-2 gap-4">
-												<!-- Left Column: Quantity and Rate -->
-												<div class="flex flex-col gap-4">
-													<!-- Quantity Control -->
-													<div>
-														<label class="block text-sm font-medium text-gray-700 mb-2 text-start">
-                              {{ __('Quantity') }}
-                              <span v-if="localItem?.is_resolved_barcode" class="ms-1 text-xs text-amber-600">({{ __('Locked') }})</span>
-                            </label>
-														<!-- For serial items, quantity is read-only (controlled by serial list) -->
-														<div v-if="localItem?.has_serial_no && localSerials.length > 0" class="w-full h-7 border border-gray-300 rounded-lg bg-gray-50 flex items-center justify-center">
-															<span class="text-sm font-semibold text-gray-600">{{ localSerials.length }}</span>
-														</div>
-                            <!-- For resolved barcode items, quantity is read-only -->
-                            <div v-else-if="localItem?.is_resolved_barcode" class="w-full h-10 border border-amber-300 rounded-lg bg-amber-50 flex items-center justify-center">
-                              <span class="text-sm font-semibold text-amber-700">{{ localQuantity }}</span>
-                            </div>
-														<!-- For non-serial items, show quantity controls -->
-														<div v-else class="w-full h-7 border border-gray-300 rounded-lg bg-white flex items-center overflow-hidden">
-															<button
-																type="button"
-																@click="decrementQuantity"
-																class="w-7 h-7 min-w-7 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-bold text-base transition-colors flex items-center justify-center border-e border-gray-300"
-															>
-																−
-															</button>
-															<div class="flex-1 h-full flex items-center justify-center px-2">
-																<input
-																	v-model.number="localQuantity"
-																	type="number"
-																	min="0.0001"
-																	step="any"
-																	inputmode="decimal"
-																	class="w-full text-center border-0 text-sm font-semibold focus:outline-none focus:ring-0 bg-transparent"
-																	@input="handleQuantityInput"
-																	@blur="handleQuantityBlur"
-																	@keydown.enter="$event.target.blur()"
-																/>
-															</div>
-															<button
-																type="button"
-																@click="incrementQuantity"
-																class="w-7 h-7 min-w-7 bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-bold text-base transition-colors flex items-center justify-center border-s border-gray-300"
-															>
-																+
-															</button>
-														</div>
-													</div>
-
-													<!-- Rate -->
-													<div>
-														<label class="block text-sm font-medium text-gray-700 mb-2 text-start">{{ __('Rate') }}</label>
-														<div class="relative h-7">
-															<span class="absolute inset-y-0 start-0 ps-3 flex items-center text-gray-500 text-sm font-medium">
-																{{ currencySymbol }}
-															</span>
-															<input
-																v-model.number="localRate"
-																type="number"
-																min="0"
-																step="0.01"
-																:readonly="!canEditRate"
-																:class="canEditRate ? 'bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent' : 'bg-gray-50 cursor-not-allowed'"
-																class="w-full h-7 border border-gray-300 rounded-lg ps-12 pe-3 text-sm font-semibold"
-																:title="rateEditDisabledReason"
-																@input="calculateTotals"
-															/>
-														</div>
-														<!-- Compact warning when rate editing disabled due to pricing rules -->
-														<p v-if="hasPricingRules && settingsStore.allowUserToEditRate" class="mt-1 text-xs text-amber-600 flex items-center gap-1">
-															<FeatherIcon name="lock" class="w-3 h-3" />
-															{{ __('Locked (offer applied)') }}
-														</p>
-													</div>
-												</div>
-
-												<!-- Right Column: UOM and Warehouse -->
-												<div class="flex flex-col gap-4">
-													<!-- UOM Selector -->
-													<div>
-														<label class="block text-sm font-medium text-gray-700 mb-2 text-start">
-                              {{ __('UOM') }}
-                              <span v-if="localItem?.is_resolved_barcode" class="ms-1 text-xs text-amber-600">({{ __('Locked') }})</span>
-                            </label>
-                            <!-- For resolved barcode items, UOM is read-only -->
-                            <div v-if="localItem?.is_resolved_barcode" class="w-full h-10 border border-amber-300 rounded-lg bg-amber-50 flex items-center justify-center">
-                              <span class="text-sm font-semibold text-amber-700">{{ localUom }}</span>
-                            </div>
-                            <SelectInput v-else v-model="localUom" :options="uomOptions" />
-													</div>
-
-													<!-- Warehouse Selector -->
-													<div>
-														<label class="block text-sm font-medium text-gray-700 mb-2 text-start">{{ __('Warehouse') }}</label>
-														<SelectInput v-model="localWarehouse" :options="warehouseOptions" @change="handleWarehouseChange" />
-													</div>
-												</div>
-											</div>
-
-											<!-- Serial Numbers Section (only for serial items) -->
-											<div v-if="localItem?.has_serial_no && localSerials.length > 0" class="border-t border-gray-200 pt-4">
-												<div class="flex items-center justify-between mb-3">
-													<label class="block text-sm font-medium text-gray-700 text-start">
-														{{ __('Serial Numbers') }}
-														<span class="ms-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-															{{ localSerials.length }}
-														</span>
-													</label>
-												</div>
-												<div class="flex flex-col gap-2 max-h-40 overflow-y-auto">
-													<div
-														v-for="(serial, index) in localSerials"
-														:key="serial"
-														class="flex items-center justify-between gap-2 p-2 bg-gray-50 rounded-lg"
-													>
-														<div class="flex items-center gap-2">
-															<span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-600 text-white text-xs font-medium">
-																{{ index + 1 }}
-															</span>
-															<span class="text-sm font-medium text-gray-900">{{ serial }}</span>
-														</div>
-														<button
-															type="button"
-															@click="removeSerial(serial)"
-															:disabled="localSerials.length <= 1"
-															class="p-1 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-															:title="localSerials.length <= 1 ? __('Cannot remove last serial') : __('Remove serial')"
-														>
-															<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-																<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-															</svg>
-														</button>
-													</div>
-												</div>
-											</div>
-
-											<!-- Item Discount Section (only if allowed by POS Profile) -->
-											<div v-if="settingsStore.allowItemDiscount" class="border-t border-gray-200 pt-4">
-												<label class="block text-sm font-medium text-gray-700 mb-3 text-start">{{ __('Item Discount') }}</label>
-												<div class="grid grid-cols-2 gap-3">
-													<!-- Discount Type -->
-													<div>
-														<label class="block text-xs text-gray-600 mb-1 text-start">{{ __('Discount Type') }}</label>
-														<SelectInput v-model="discountType" :options="discountTypeOptions" @change="handleDiscountTypeChange" />
-													</div>
-													<!-- Discount Value -->
-													<div>
-														<label class="block text-xs text-gray-600 mb-1 text-start">{{ discountType === 'percentage' ? __('Percentage') : __('Amount') }}</label>
-														<div class="relative">
-															<input
-																v-model.number="discountValue"
-																type="number"
-																min="0"
-																:max="discountType === 'percentage' ? 100 : undefined"
-																step="0.01"
-																class="w-full h-7 border border-gray-300 rounded-lg px-3 pe-8 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-																@input="calculateDiscount"
-															/>
-															<span class="absolute inset-y-0 end-0 pe-3 flex items-center text-gray-500 text-sm">
-																{{ discountType === 'percentage' ? '%' : '' }}
-															</span>
-														</div>
-													</div>
-												</div>
-											</div>
-
-											<!-- Item Remarks Section -->
-											<div class="border-t border-gray-200 pt-4">
-												<label class="block text-sm font-medium text-gray-700 mb-2 text-start">
-													{{ __('Remarks') }}
-												</label>
-												<textarea
-													v-model="localRemarks"
-													rows="2"
-													:placeholder="__('Add notes or special requests for this item')"
-													class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none bg-white placeholder-gray-400"
-												></textarea>
-												</div>
-
-											<!-- Totals -->
-											<div class="bg-gray-50 rounded-lg p-4 flex flex-col gap-2">
-												<div class="flex items-center justify-between text-sm">
-													<span class="text-gray-600">{{ __('Subtotal:') }}</span>
-													<span class="font-semibold text-gray-900">{{ formatCurrency(calculatedSubtotal) }}</span>
-												</div>
-												<div v-if="calculatedDiscount > 0" class="flex items-center justify-between text-sm text-red-600">
-													<span>{{ __('Discount:') }}</span>
-													<span class="font-semibold">-{{ formatCurrency(calculatedDiscount) }}</span>
-												</div>
-												<div class="flex items-center justify-between pt-2 border-t border-gray-200">
-													<span class="text-base font-bold text-gray-900">{{ __('Total:') }}</span>
-													<span class="text-lg font-bold text-blue-600">{{ formatCurrency(calculatedTotal) }}</span>
-												</div>
-											</div>
-										</div>
-									</div>
-								</div>
-							</div>
-
-							<!-- Actions - matching frappe-ui Dialog style -->
-							<div class="px-4 pb-7 pt-4 sm:px-6">
-								<div class="flex items-center justify-end gap-2">
-									<Button variant="subtle" @click="cancel">{{ __('Cancel') }}</Button>
-									<Button
-										variant="solid"
-										@click="updateItem"
-										:disabled="!hasStock || isCheckingStock"
-									>
-										<span v-if="isCheckingStock">{{ __('Checking Stock...') }}</span>
-										<span v-else-if="!hasStock">{{ __('No Stock Available') }}</span>
-										<span v-else>{{ __('Update Item') }}</span>
-									</Button>
-								</div>
+				<template v-if="settingsStore.allowItemDiscount">
+					<div class="ln2-f">
+						<span class="ln2-l"><b>{{ __("Discount") }}</b><small>D</small></span>
+						<div class="ln2-disc">
+							<label class="field ln2-in">
+								<input
+									ref="discountInput"
+									v-model.number="discountValue"
+									class="num"
+									type="number"
+									min="0"
+									:max="discountType === 'percentage' ? 100 : undefined"
+									step="0.01"
+									inputmode="decimal"
+									:aria-label="__('Item Discount')"
+									@focus="$event.target.select()"
+									@input="calculateDiscount"
+								/>
+							</label>
+							<div class="seg" role="group" :aria-label="__('Discount Type')">
+								<button
+									v-for="option in discountTypeOptions"
+									:key="option.value"
+									type="button"
+									:class="{ 'is-on': discountType === option.value }"
+									:aria-pressed="discountType === option.value"
+									:aria-label="option.label"
+									:title="option.label"
+									@click="setDiscountType(option.value)"
+								>{{ option.value === "percentage" ? "%" : currencySymbol }}</button>
 							</div>
 						</div>
-					</Transition>
+					</div>
+					<div class="ln2-f">
+						<span class="ln2-l"><b>{{ __("Discount amount") }}</b></span>
+						<div class="ln2-ro"><span class="num">{{ formatNumber(calculatedDiscount) }}</span><small>{{ currencySymbol }}</small></div>
+					</div>
+				</template>
+
+				<div v-if="isSerialItem" class="ln2-f ln2-f--wide">
+					<span class="ln2-l"><b>{{ __("Serial Numbers") }}</b><small>{{ localSerials.length }}</small></span>
+					<ul class="ln2-sn">
+						<li v-for="serial in localSerials" :key="serial">
+							<span class="num">{{ serial }}</span>
+							<button
+								type="button"
+								class="btn btn--ghost btn--sm btn--icon"
+								:disabled="localSerials.length <= 1"
+								:aria-label="__('Remove serial')"
+								:title="localSerials.length <= 1 ? __('Cannot remove last serial') : __('Remove serial')"
+								@click="removeSerial(serial)"
+							><WaIcon name="x" /></button>
+						</li>
+					</ul>
+				</div>
+
+				<div class="ln2-f ln2-f--wide">
+					<span class="ln2-l"><b>{{ __("Remarks") }}</b></span>
+					<label class="field ln2-note">
+						<textarea v-model="localRemarks" rows="2" :placeholder="__('Add notes or special requests for this item')" :aria-label="__('Remarks')"></textarea>
+					</label>
 				</div>
 			</div>
-		</Transition>
-	</Teleport>
+
+			<div class="ln2-total">
+				<span>{{ __("Line total") }}
+					<small class="num">{{ formatNumber(localRate) }} × {{ localQuantity }}<template v-if="calculatedDiscount > 0"> − {{ formatNumber(calculatedDiscount) }}</template></small>
+				</span>
+				<b class="num">{{ formatNumber(calculatedTotal) }}<small>{{ currencySymbol }}</small></b>
+			</div>
+
+			<div class="dlg__foot ln2-foot">
+				<button type="button" class="btn btn--ghost ln2-del" @click="removeLine"><WaIcon name="trash" />{{ __("Delete line") }}</button>
+				<button type="button" class="btn" @click="cancel">{{ __("Back") }}</button>
+				<button type="button" class="btn btn--pri ln2-ok" :disabled="!canSave" @click="updateItem">
+					<template v-if="isCheckingStock">{{ __("Checking Stock...") }}</template>
+					<template v-else-if="!hasStock">{{ __("No Stock Available") }}</template>
+					<template v-else><WaIcon name="tick" />{{ __("Save") }}<kbd class="kbd kbd--on-dark">Enter</kbd></template>
+				</button>
+			</div>
+		</template>
+	</WaDialog>
 </template>
 
 <script setup>
@@ -299,14 +172,18 @@ import { useToast } from "@/composables/useToast"
 import { usePOSSettingsStore } from "@/stores/posSettings"
 import { useSerialNumberStore } from "@/stores/serialNumber"
 import { getItemStock } from "@/utils/stockValidator"
-import { formatCurrency as formatCurrencyUtil, getCurrencySymbol, roundCurrency } from "@/utils/currency"
-import { Button, FeatherIcon, createResource } from "frappe-ui"
-import { computed, ref, watch } from "vue"
+import { formatCurrency as formatCurrencyUtil, formatCurrencyNumber, getCurrencySymbol, roundCurrency } from "@/utils/currency"
+import { useDisplay } from "@/composables/useDisplay"
+import { createResource } from "frappe-ui"
+import { computed, nextTick, ref, watch } from "vue"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
 import SelectInput from "@/components/common/SelectInput.vue"
 
 const { showSuccess, showError, showWarning } = useToast()
 const settingsStore = usePOSSettingsStore()
 const serialStore = useSerialNumberStore()
+const { isMobile, isTouch } = useDisplay()
 
 const props = defineProps({
 	modelValue: Boolean,
@@ -321,7 +198,7 @@ const props = defineProps({
 	},
 })
 
-const emit = defineEmits(["update:modelValue", "update-item"])
+const emit = defineEmits(["update:modelValue", "update-item", "remove-item"])
 
 // Local state
 const localItem = ref(null)
@@ -360,6 +237,9 @@ const availableUoms = computed(() => {
 		(u) => u.uom !== localItem.value.stock_uom,
 	)
 })
+
+const isSerialItem = computed(() => Boolean(localItem.value?.has_serial_no && localSerials.value.length > 0))
+const canSave = computed(() => hasStock.value && !isCheckingStock.value)
 
 const currencySymbol = computed(() => getCurrencySymbol(props.currency))
 
@@ -759,29 +639,77 @@ function updateItem() {
 	show.value = false
 }
 
+// ── Dialog controls ──
+const qtyInput = ref(null)
+const rateInput = ref(null)
+const discountInput = ref(null)
+
+// Ready to type the quantity; on touch the keyboard would cover the form
+watch(show, async (isOpen) => {
+	if (!isOpen || isMobile.value || isTouch.value) return
+	await nextTick()
+	qtyInput.value?.focus()
+})
+
+function setDiscountType(type) {
+	if (discountType.value === type) return
+	discountType.value = type
+	handleDiscountTypeChange()
+}
+
+function removeLine() {
+	emit("remove-item", props.item)
+	show.value = false
+}
+
+function formatNumber(amount) {
+	return formatCurrencyNumber(Number.parseFloat(amount || 0), undefined, settingsStore.decimalPrecision)
+}
+
+// A scanner types digits a few ms apart and ends with Enter: that is not a quantity
+let burst = { count: 0, at: 0, field: null, before: "" }
+function trackBurst(event) {
+	const isFast = event.timeStamp - burst.at < 50 && burst.field === event.target
+	if (!isFast) burst = { count: 0, at: 0, field: event.target, before: event.target.value ?? "" }
+	burst.count++
+	burst.at = event.timeStamp
+}
+
+/** Enter saves; P price, D discount, U next unit */
+function handleDialogKeydown(event) {
+	const field = event.target
+	if (field.tagName === "TEXTAREA" || event.ctrlKey || event.metaKey || event.altKey) return
+	if (/^\d$/.test(event.key)) return trackBurst(event)
+
+	if (event.key === "Enter") {
+		if (field.tagName === "BUTTON") return
+		event.preventDefault()
+		if (burst.count >= 8 && event.timeStamp - burst.at < 100) {
+			if (burst.field?.tagName === "INPUT") {
+				burst.field.value = burst.before
+				burst.field.dispatchEvent(new Event("input", { bubbles: true }))
+				burst.field.select()
+			}
+			burst.count = 0
+			return
+		}
+		if (!canSave.value) return
+		if (field === qtyInput.value) handleQuantityBlur()
+		updateItem()
+	} else if (event.code === "KeyP" && rateInput.value) {
+		event.preventDefault()
+		rateInput.value.focus()
+	} else if (event.code === "KeyD" && discountInput.value) {
+		event.preventDefault()
+		discountInput.value.focus()
+	} else if (event.code === "KeyU" && !localItem.value?.is_resolved_barcode && uomOptions.value.length > 1) {
+		event.preventDefault()
+		const at = uomOptions.value.findIndex((option) => option.value === localUom.value)
+		localUom.value = uomOptions.value[(at + 1) % uomOptions.value.length].value
+	}
+}
+
 function cancel() {
 	show.value = false
 }
 </script>
-
-<style scoped>
-input[type="number"]::-webkit-inner-spin-button,
-input[type="number"]::-webkit-outer-spin-button {
-	appearance: none;
-	-webkit-appearance: none;
-	margin: 0;
-}
-
-input[type="number"] {
-	appearance: textfield;
-	-moz-appearance: textfield;
-}
-
-.z-dialog-overlay {
-	z-index: var(--z-dialog-overlay, 400);
-}
-
-.z-dialog-content {
-	z-index: var(--z-dialog-content, 500);
-}
-</style>

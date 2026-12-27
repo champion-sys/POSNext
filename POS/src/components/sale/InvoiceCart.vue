@@ -1,1249 +1,329 @@
 <!--
-  InvoiceCart.vue - Shopping Cart Component for POS System
+  InvoiceCart.vue - the current invoice ("tk"): head, lines, selected-line bar and foot.
+  Markup and class names follow the POS prototype (styles/pos-sale.css, pos-mobile.css);
+  additions live in styles/pos-x-cart.css.
 
-  ============================================================================
-  OVERVIEW
-  ============================================================================
-  This component displays the shopping cart in the POS interface, including:
-  - Customer selection/search with instant in-memory filtering
-  - Cart items list with quantity controls, UOM selection, and pricing
-  - Offers and coupon application buttons
-  - Order totals (subtotal, discount, tax, grand total)
-  - Checkout and Hold order actions
-  - Quick action buttons when cart is empty
-
-  ============================================================================
-  COMPONENT STRUCTURE
-  ============================================================================
-
-  1. HEADER SECTION (Customer Selection)
-     - Shows selected customer info with edit/remove options
-     - Search input with instant filtering from cached customer list
-     - Dropdown with search results and "Create New Customer" option
-     - Works offline using cached customer data
-
-  2. ACTION BUTTONS SECTION (Offers & Coupons)
-     - "Offers" button - Shows available promotional offers
-     - "Coupon" button - Apply coupon/gift card codes
-     - Badge indicators show count of available/applied offers
-
-  3. CART ITEMS SECTION
-     - Scrollable list of cart items
-     - Each item shows: thumbnail, name, badges (free/discount), price, quantity controls
-     - Quantity controls: increment/decrement buttons + manual input
-     - UOM (Unit of Measure) dropdown selector
-     - Serial item support with edit dialog
-     - Empty cart state with quick action buttons
-
-  4. TOTALS SECTION
-     - Total Quantity
-     - Subtotal
-     - Discount (highlighted when applied)
-     - Tax
-     - Grand Total (emphasized)
-
-  5. ACTION BUTTONS
-     - Checkout - Proceed to payment
-     - Hold - Save as draft order
-
-  ============================================================================
-  FEATURES
-  ============================================================================
-
-  - Offline Support: Customer search works offline using cached data
-  - Instant Search: In-memory customer filtering for zero-latency results
-  - Smart Quantity Steps: Automatically detects decimal precision for +/- buttons
-  - UOM Conversion: Change units with automatic price recalculation
-  - Serial Number Support: Special handling for serialized inventory items
-  - Responsive Design: Adapts to mobile and desktop layouts
-  - Touch Optimized: Large tap targets and touch feedback
-  - RTL Support: Fully supports right-to-left languages
-
-  ============================================================================
+  Keyboard: F6/Alt+C customer, Alt+G move to the lines (then arrows, + - , Delete,
+  Enter = edit, U = unit), F8 pay, F9 draft, Alt+E edit the selected line.
+  From an empty search field + - Delete act on the selected line.
 -->
 <template>
-	<div class="flex flex-col h-full">
-		<!-- Header with Customer -->
-		 <div v-if="showPosOrderType" class="mb-0 p-2 px-2 bg-gray-200 pb-0 flex items-center gap-2 w-full">
-			<div class="flex-1 min-w-0">
+	<section class="tk" :aria-label="__('Current invoice')">
+		<div class="tk__head">
+			<div class="tk__no" :title="cartStore.currentDraftId || undefined">
+				<small>{{ docLabel }}</small>
+				<b>{{ docTitle }}</b>
+			</div>
+
+			<div
+				v-if="settingsStore.allowSalesOrder"
+				class="vsw vsw--dark tk__doc"
+				role="group"
+				:aria-label="__('Type')"
+			>
+				<button
+					type="button"
+					:class="{ 'is-on': cartStore.targetDoctype === settingsStore.invoiceType }"
+					:aria-pressed="cartStore.targetDoctype === settingsStore.invoiceType"
+					@click="selectDocType(settingsStore.invoiceType)"
+				>{{ __("Invoice") }}</button>
+				<button
+					type="button"
+					:class="{ 'is-on': cartStore.targetDoctype === 'Sales Order' }"
+					:aria-pressed="cartStore.targetDoctype === 'Sales Order'"
+					@click="selectDocType('Sales Order')"
+				>{{ __("Order") }}</button>
+			</div>
+
+			<button type="button" class="tk__menu" :aria-label="__('More')" :title="__('More')" @click="showMore = true">
+				<WaIcon name="more" />
+			</button>
+			<button type="button" class="tk__close" :aria-label="__('Close cart')" @click="$emit('close-cart')">
+				<WaIcon name="caret" size="md" />
+			</button>
+			<div class="vsw vsw--dark" role="group" :aria-label="__('Cart view')">
+				<button
+					v-for="view in CART_VIEWS"
+					:key="view.key"
+					type="button"
+					:class="{ 'is-on': cartView === view.key }"
+					:aria-pressed="cartView === view.key"
+					:aria-label="view.label"
+					:title="view.label"
+					@click="cartView = view.key"
+				><WaIcon :name="view.icon" /></button>
+			</div>
+
+			<div class="tk__who">
+				<button type="button" class="tk__cust" :title="__('Select Customer')" @click="openCustomerPicker">
+					<WaIcon name="user" />
+					<span class="tk__cust-t">
+						<span><bdi>{{ customerName || __('Select Customer') }}</bdi></span>
+						<small v-if="customer?.mobile_no" class="num">{{ customer.mobile_no }}</small>
+					</span>
+					<kbd class="kbd kbd--on-dark">F6</kbd>
+				</button>
+				<button
+					v-if="customer"
+					type="button"
+					class="tk__menu"
+					:aria-label="__('Edit customer details')"
+					:title="__('Edit customer details')"
+					@click="$emit('edit-customer', customer)"
+				><WaIcon name="edit" /></button>
+				<button
+					type="button"
+					class="tk__menu"
+					:aria-label="__('Create new customer')"
+					:title="__('Create new customer')"
+					@click="$emit('create-customer', '')"
+				><WaIcon name="plus" /></button>
+			</div>
+
+			<div v-if="showPosOrderType" class="tk__svc">
 				<OrderType
+					v-model="orderTypeModel"
 					data-testid="pos-order-type-no-customer"
 					:label="__('Order Type')"
 					:pos-profile="posProfile"
-					v-model="orderTypeModel"
+				/>
+				<TableSelector
+					v-if="showTableSelector"
+					v-model="tableModel"
+					:order-type="orderTypeModel"
+					:disabled="!orderTypeModel"
 				/>
 			</div>
-			<transition
-				enter-active-class="transition-all duration-300 ease-out"
-				enter-from-class="transform translate-x-4 opacity-0 max-w-0 pointer-events-none"
-				enter-to-class="transform translate-x-0 opacity-100 max-w-[200px]"
-				leave-active-class="transition-all duration-200 ease-in"
-				leave-from-class="transform translate-x-0 opacity-100 max-w-[200px]"
-				leave-to-class="transform translate-x-4 opacity-0 max-w-0 pointer-events-none"
-			>
-				<div v-if="showTableSelector" class="w-48 shrink-0 overflow-hidden">
-					<TableSelector
-						v-model="tableModel"
-						:order-type="orderTypeModel"
-						:disabled="!orderTypeModel"
-					/>
-				</div>
-			</transition>
 		</div>
-		<div class="px-2 py-2 border-b border-gray-200 bg-gray-200 pb-0">
-			<!-- Inline Customer Search/Selection -->
-			<div ref="customerSearchContainer" class="relative">
-				<!-- Unified Service Control Panel: Order Type + Table Selector -->
-				
 
-				<div v-if="customer">
-					<!-- Two Cards Layout: Customer Card + Document Type Card -->
-					<div class="flex items-stretch gap-2">
-						<!-- Customer Card -->
-						<div class="flex-1 flex items-center gap-1.5 bg-white  rounded-none p-1.5 min-w-0">
-							<!-- Customer Avatar & Info -->
-							<div class="flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1">
-								<div class="w-8 h-8 bg-black rounded-sm flex items-center justify-center flex-shrink-0">
-									<svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-									</svg>
-								</div>
-								<div class="min-w-0 flex-1">
-									<p class="text-xs font-bold text-gray-900 truncate leading-tight">
-										{{ customer.customer_name || customer.name }}
-									</p>
-									<p v-if="customer.mobile_no" class="text-[10px] text-gray-600 truncate leading-tight">
-										{{ customer.mobile_no }}
-									</p>
-								</div>
-							</div>
-
-							<!-- Action Buttons -->
-							<div class="flex items-center gap-0.5 flex-shrink-0" @click.stop>
-								<button
-									type="button"
-									@click.stop="$emit('edit-customer', customer)"
-									class="w-7 h-7 flex items-center justify-center text-blue-600 hover:bg-gray-100 active:bg-gray-200 rounded-none border border-transparent transition-colors touch-manipulation"
-									:title="__('Edit customer details')"
-								>
-									<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-										<path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-									</svg>
-								</button>
-								<button
-									type="button"
-									@click.stop="$emit('create-customer', '')"
-									class="w-7 h-7 flex items-center justify-center text-green-700 hover:bg-gray-100 active:bg-gray-200 rounded-none border border-transparent transition-colors touch-manipulation"
-									:title="__('Create new customer')"
-								>
-									<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
-										<path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
-									</svg>
-								</button>
-								<button
-									type="button"
-									@click.stop="removeCustomer"
-									class="w-7 h-7 flex items-center justify-center text-red-600 hover:bg-gray-100 active:bg-gray-200 rounded-none border border-transparent transition-colors touch-manipulation"
-									:title="__('Remove customer')"
-								>
-									<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
-										<path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-									</svg>
-								</button>
-							</div>
-						</div>
-
-						<!-- Document Type Card -->
-						<div
-							v-if="settingsStore.allowSalesOrder"
-							class="flex items-center bg-white border border-black rounded-none p-1 flex-shrink-0"
-						>
-							<div class="flex items-center bg-gray-200 rounded-none p-0.5">
-								<button
-									type="button"
-									@click="selectDocType(settingsStore.invoiceType)"
-									class="px-2.5 py-1.5 text-[11px] font-bold rounded-none transition-colors flex items-center gap-1"
-									:class="cartStore.targetDoctype === settingsStore.invoiceType
-										? 'bg-black text-white'
-										: 'text-gray-900 hover:bg-gray-100 active:bg-gray-200'"
-									:title="__(settingsStore.invoiceType)"
-								>
-									<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-									</svg>
-									<span>{{ __("Invoice") }}</span>
-								</button>
-								<button
-									type="button"
-									@click="selectDocType('Sales Order')"
-									class="px-2.5 py-1.5 text-[11px] font-bold rounded-none transition-colors flex items-center gap-1"
-									:class="cartStore.targetDoctype === 'Sales Order'
-										? 'bg-black text-white'
-										: 'text-gray-900 hover:bg-gray-100 active:bg-gray-200'"
-									:title="__('Sales Order')"
-								>
-									<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
-									</svg>
-									<span>{{ __("Order") }}</span>
-								</button>
-							</div>
-						</div>
-					</div>
-				</div>
-
-				<div v-else>
-					<div class="flex gap-1.5">
-						<!-- Search Input -->
-						<div class="relative flex-1">
-							<!-- Search Icon Prefix -->
-							<div
-								class="absolute inset-y-0 start-0 ps-3 flex items-center pointer-events-none"
-							>
-								<svg
-									v-if="customersLoaded"
-									class="w-4 h-4 text-gray-600"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-									/>
-								</svg>
-								<div
-									v-else
-									class="animate-spin rounded-full h-3.5 w-3.5 border-b-2 border-blue-500"
-								></div>
-							</div>
-
-							<!-- Native Input for Instant Search -->
-							<input
-								id="cart-customer-search"
-								name="cart-customer-search"
-								:value="customerSearch"
-								@input="handleSearchInput"
-								@focus="handleSearchFocus"
-								@blur="handleSearchBlur"
-								type="text"
-								:placeholder="__('Search or add customer...')"
-								class="w-full h-[40px] ps-9 pe-3 text-xs rounded-none bg-white focus:outline-none focus:border-blue-600 shadow-none transition-all border border-white"
-								:disabled="!customersLoaded"
-								@keydown="handleKeydown"
-								autocomplete="off"
-								:aria-label="__('Search customer in cart')"
-							/>
-						</div>
-
-						<!-- Quick Create Customer Button -->
-						<button
-							type="button"
-							@click="createNewCustomer"
-							class="flex items-center justify-center w-10 h-10 bg-black hover:bg-black active:bg-black rounded-none text-white border border-black transition-colors touch-manipulation flex-shrink-0"
-							:title="__('Create new customer')"
-							:aria-label="__('Create new customer')"
-						>
-							<svg
-								class="w-5 h-5"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								stroke-width="2"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"
-								/>
-							</svg>
-						</button>
-
-						<!-- Document Type Toggle (Sales Invoice / Sales Order) -->
-						<div
-							v-if="settingsStore.allowSalesOrder"
-							class="flex items-center bg-gray-200 rounded-none p-0.5 h-10 border border-black"
-						>
-							<button
-								type="button"
-								@click="selectDocType(settingsStore.invoiceType)"
-								class="h-full px-2.5 text-xs font-bold rounded-none transition-colors flex items-center gap-1.5"
-								:class="cartStore.targetDoctype === settingsStore.invoiceType
-									? 'bg-black text-white'
-									: 'text-gray-900 hover:bg-gray-100 active:bg-gray-200'"
-								:title="__(settingsStore.invoiceType)"
-							>
-								<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-								</svg>
-								<span class="hidden sm:inline">{{ __("Invoice") }}</span>
-							</button>
-							<button
-								type="button"
-								@click="selectDocType('Sales Order')"
-								class="h-full px-2.5 text-xs font-bold rounded-none transition-colors flex items-center gap-1.5"
-								:class="cartStore.targetDoctype === 'Sales Order'
-									? 'bg-black text-white'
-									: 'text-gray-900 hover:bg-gray-100 active:bg-gray-200'"
-								:title="__('Sales Order')"
-							>
-								<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
-								</svg>
-								<span class="hidden sm:inline">{{ __("Order") }}</span>
-							</button>
-						</div>
-					</div>
-				</div>
-
-
-
-				<!-- Customer Dropdown -->
-				<div
-					v-if="customerSearchFocused || customerSearch.trim().length >= 2"
-					class="absolute z-50 mt-0.5 w-full bg-white  rounded-none shadow-md max-h-48 overflow-hidden will-change-transform"
-				>
-					<!-- Frequent Customers Header (when showing suggestions) -->
-					<div
-						v-if="customerSearchFocused && customerSearch.trim().length < 2 && customerResults.length > 0"
-						class="px-2 py-1 bg-gray-100 border-b border-gray-300"
-					>
-						<span class="text-[10px] font-bold text-gray-700 uppercase tracking-wide">
-							{{ __('Frequent Customers') }}
-						</span>
-					</div>
-
-					<!-- Customer Results -->
-					<div v-if="customerResults.length > 0" class="max-h-48 overflow-y-auto overscroll-contain">
-						<button
-							type="button"
-							v-for="(cust, index) in customerResults"
-							:key="cust.name"
-							@mousedown.prevent="selectCustomer(cust)"
-							:class="[
-								'w-full text-start px-2 py-1.5 flex items-center gap-1.5 border-b border-gray-100 last:border-0 touch-manipulation select-none cursor-pointer active:bg-blue-100',
-								index === selectedIndex ? 'bg-blue-50 text-blue-700' : 'text-gray-900 hover:bg-gray-50 active:bg-gray-200',
-							]"
-						>
-							<div
-								class="w-6 h-6 bg-black rounded-sm flex items-center justify-center flex-shrink-0 pointer-events-none"
-							>
-								<span class="text-[10px] pt-1 font-bold text-white">{{
-									getInitials(cust.customer_name)
-								}}</span>
-							</div>
-							<div class="flex-1 min-w-0 pointer-events-none">
-								<p class="text-[11px] font-bold text-gray-900 truncate">
-									{{ cust.customer_name }}
-								</p>
-								<p v-if="cust.mobile_no" class="text-[9px] text-gray-600">
-									{{ cust.mobile_no }}
-								</p>
-							</div>
-						</button>
-					</div>
-
-					<!-- No Results + Create New Option -->
-					<div v-else-if="customerSearch.trim().length >= 2">
-						<div
-							class="px-2 py-1.5 text-center text-[11px] font-bold text-gray-700 border-b border-gray-100"
-						>
-							{{ __('No results for "{0}"', [customerSearch]) }}
-						</div>
-					</div>
-
-					<!-- Create New Customer Option -->
+		<!-- Empty: quick actions -->
+		<div v-if="items.length === 0" ref="cartContainer" class="tk__lines">
+			<div class="tk__empty">
+				<WaIcon name="scan" size="lg" />
+				<b>{{ __("Cart is Empty") }}</b>
+				<p>{{ __("Scan a barcode or tap an item to start.") }}</p>
+				<div class="tkq">
 					<button
+						v-for="action in quickActions"
+						:key="action.event"
 						type="button"
-						v-if="customerSearch.trim().length >= 2"
-						@mousedown.prevent="createNewCustomer"
-						class="w-full text-start px-2 py-1.5 hover:bg-green-50 active:bg-green-100 flex items-center gap-1.5 border-t border-black touch-manipulation select-none cursor-pointer"
+						class="tkq__b"
+						data-nav="quick-action"
+						:aria-disabled="action.disabled || undefined"
+						:title="action.title"
+						@click="action.disabled ? null : runQuickAction(action)"
 					>
-						<div
-							class="w-5 h-5 bg-green-600 text-white rounded-none flex items-center justify-center flex-shrink-0 pointer-events-none"
-						>
-							<svg
-								class="w-3 h-3 text-white"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d="M12 4v16m8-8H4"
-								/>
-							</svg>
-						</div>
-						<div class="flex-1 pointer-events-none">
-							<p class="text-[11px] font-bold text-green-700">
-								{{ __("Create New Customer") }}
-							</p>
-							<p class="text-[9px] text-green-600">"{{ customerSearch }}"</p>
-						</div>
+						<WaIcon :name="action.icon" size="md" />
+						<span>{{ action.label }}</span>
+						<kbd v-if="action.key" class="kbd">{{ action.key }}</kbd>
 					</button>
 				</div>
-
 			</div>
 		</div>
 
-		<!-- Action Buttons Section -->
-		<div v-if="items.length > 0" class="px-3 py-2 bg-gray-200">
-			<div class="flex items-center justify-between mb-0">
-				<h2 class="text-base font-bold text-gray-900 uppercase tracking-wider">{{ __("Cart Items") }}</h2>
-				<div class="flex items-center gap-2">
-					<!-- Clear Cart Button -->
-					<button
-						@click="$emit('clear-cart')"
-						class="inline-flex items-center gap-1.5 rounded-none border border-red-600 px-3 py-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider text-red-600 hover:bg-red-600 hover:text-white transition-colors touch-manipulation"
-						type="button"
-						:title="__('Clear all items')"
-					>
-						<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-							<path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V5a2 2 0 00-2-2h-2a2 2 0 00-2 2v2M4 7h16"/>
-						</svg>
-						<span>{{ __("Clear") }}</span>
-					</button>
-					<!-- Sort Dropdown -->
-					<div class="relative" ref="cartSortContainer">
-						<button
-							@click="toggleCartSortDropdown"
-							:class="[
-								'inline-flex items-center gap-1.5 rounded-none border px-3 py-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-colors touch-manipulation',
-								cartSortBy
-									? 'text-blue-600 border-blue-600 bg-blue-50 hover:bg-blue-100'
-									: 'text-gray-800 border-black hover:bg-gray-100'
-							]"
-							:title="cartSortBy
-								? (cartSortOrder === 'asc'
-									? __('Sorted by {0} A-Z', [getCartSortLabel()])
-									: __('Sorted by {0} Z-A', [getCartSortLabel()]))
-								: __('Sort cart items')"
-							:aria-label="__('Sort cart items')"
-							type="button"
-						>
-							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
-								<path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
-							</svg>
-							<span>{{ __("Sort") }}</span>
-						</button>
-
-						<!-- Sort Dropdown Menu -->
-						<div
-							v-if="showCartSortDropdown"
-							@click.stop
-							class="absolute end-0 mt-1 w-52 bg-white rounded-none shadow-md border-1 border-black z-[9999]"
-						>
-							<div class="py-2">
-								<div class="px-3 py-2 text-xs font-bold text-gray-900 uppercase border-b border-black tracking-wider">
-									{{ __('Sort Cart') }}
-								</div>
-								<div class="py-1">
-									<!-- No Sorting (clear) -->
-									<button
-										@click="handleCartSortToggle(null)"
-										:class="[
-											'w-full px-3 py-2 text-sm transition-colors flex items-center justify-between group rounded-none',
-											!cartSortBy ? 'bg-blue-50 text-blue-700 font-bold' : 'text-gray-700 hover:bg-gray-100'
-										]"
-										type="button"
-									>
-										<span class="flex items-center gap-2.5">
-											<svg class="w-4 h-4 text-gray-600 group-hover:text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-												<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-											</svg>
-											<span>{{ __('No Sorting') }}</span>
-										</span>
-									</button>
-
-									<div class="h-px bg-gray-300 my-1"></div>
-
-									<!-- Sort Options Loop -->
-									<button
-										v-for="option in CART_SORT_OPTIONS"
-										:key="option.field"
-										@click="handleCartSortToggle(option.field)"
-										:class="[
-											'w-full px-3 py-2 text-sm transition-colors flex items-center justify-between group rounded-none',
-											cartSortBy === option.field ? 'bg-blue-50 text-blue-700 font-bold' : 'text-gray-700 hover:bg-gray-100'
-										]"
-										type="button"
-									>
-										<span class="flex items-center gap-2.5">
-											<svg class="w-4 h-4 text-gray-600 group-hover:text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-												<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="option.icon"/>
-											</svg>
-											<span>{{ option.label }}</span>
-										</span>
-										<!-- Sort direction icon -->
-										<svg
-											class="w-5 h-5"
-											:class="cartSortBy === option.field ? 'text-blue-600' : 'text-gray-300'"
-											fill="none"
-											stroke="currentColor"
-											viewBox="0 0 24 24"
-										>
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" :d="CART_SORT_ICONS[getCartSortIconState(option.field)]"/>
-										</svg>
-									</button>
-								</div>
-							</div>
-						</div>
-					</div>
-				</div>
+		<!-- Lines -->
+		<div v-else ref="cartContainer" class="tk__lines" role="listbox" :aria-label="__('Invoice lines')">
+			<div v-if="!isCards" class="tk__cols">
+				<span>{{ __("Item") }}</span>
+				<span class="ta-c">{{ __("Quantity") }}</span>
+				<span class="ta-e">{{ __("Total") }}</span>
 			</div>
-
-			<!-- Offers & Coupon Buttons -->
-			<div v-if="settingsStore.showOffers || settingsStore.showCoupon" class="flex gap-2">
-				<!-- View All Offers Button -->
-				<button
-					type="button"
-					v-if="settingsStore.showOffers"
-					@click="$emit('show-offers')"
-					class="relative flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-none bg-green-50 border border-black hover:bg-green-100 hover:shadow-none transition-colors min-w-0 touch-manipulation"
-					:aria-label="__('View all available offers')"
-				>
-					<svg
-						class="w-3.5 h-3.5 text-green-600 flex-shrink-0"
-						fill="none"
-						stroke="currentColor"
-						viewBox="0 0 24 24"
-						stroke-width="2"
-					>
-						<path
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
-						/>
-					</svg>
-					<span class="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-green-700">{{ __("Offers") }}</span>
-					<!-- Badge shows ONLY applied offers count - NOT eligible/pending offers -->
-					<!-- This prevents confusion where offers show as "applied" before backend validation -->
-					<span
-						v-if="appliedOfferCount > 0"
-						class="bg-green-600 text-white font-mono text-[9px] font-bold rounded-none px-1.5 py-0.5 flex-shrink-0 min-w-[16px] text-center"
-					>
-						{{ appliedOfferCount }}
-					</span>
-				</button>
-
-				<!-- Enter Coupon Code Button -->
-				<button
-					type="button"
-					v-if="settingsStore.showCoupon"
-					@click="$emit('apply-coupon')"
-					class="relative flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-none bg-purple-50 border border-black hover:bg-purple-100 hover:shadow-none transition-colors min-w-0 touch-manipulation"
-					:aria-label="__('Apply coupon code')"
-				>
-					<svg
-						class="w-3.5 h-3.5 text-purple-600 flex-shrink-0"
-						fill="currentColor"
-						viewBox="0 0 20 20"
-					>
-						<path
-							fill-rule="evenodd"
-							d="M4 2a2 2 0 00-2 2v11a3 3 0 106 0V4a2 2 0 00-2-2H4zm1 14a1 1 0 100-2 1 1 0 000 2zm5-1.757l4.9-4.9a2 2 0 000-2.828L13.485 5.1a2 2 0 00-2.828 0L10 5.757v8.486zM16 18H9.071l6-6H16a2 2 0 012 2v2a2 2 0 01-2 2z"
-							clip-rule="evenodd"
-						/>
-					</svg>
-					<span class="text-[10px] sm:text-xs font-bold uppercase tracking-wider text-purple-700">{{ __("Coupon") }}</span>
-					<span
-						v-if="availableGiftCards.length > 0"
-						class="bg-purple-600 text-white font-mono text-[9px] font-bold rounded-none px-1.5 py-0.5 flex-shrink-0 min-w-[16px] text-center"
-					>
-						{{ availableGiftCards.length }}
-					</span>
-				</button>
-			</div>
-		</div>
-
-		<!-- Cart Items -->
-		<div class="flex-1 overflow-y-auto p-0.5 sm:p-1.5 pt-0 sm:pt-0 bg-gray-100" ref="cartContainer">
 			<div
-				v-if="items.length === 0"
-				class="flex flex-col items-center justify-center h-full p-3 sm:p-4  max-w-[450px] mx-auto  -mt-[5%]"
+				v-for="(item, index) in sortedItems"
+				:key="lineKey(item)"
+				:class="[
+					'cart-item-row',
+					isCards ? 'ln' : 'lc',
+					{
+						'is-sel': index === selectedLineIndex,
+						'is-key': index === focusedCartItemIndex,
+						'is-new': lineKey(item) === touchedKey,
+						'is-free': item.is_free_item,
+					},
+				]"
+				role="option"
+				:aria-selected="index === selectedLineIndex"
+				:data-line="lineKey(item)"
+				@click="handleCartItemRowClick(item, index)"
+				@dblclick="openEditDialog(item)"
 			>
-				<!-- Enhanced Empty Cart Container -->
-				<div class="w-full max-w-lg bg-white p-4 sm:p-4 rounded-none flex flex-row items-center justify-center text-center mb-4 select-none gap-3">
-					<div class="w-12 h-12 flex items-center justify-center bg-gray-100  rounded-none">
-						<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-shopping-cart-exclamation stroke-gray-600"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M4 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" /><path d="M15 17h-9v-14h-2" /><path d="M6 5l14 1l-.854 5.976m-2.646 1.024h-10.5" /><path d="M19 16v3" /><path d="M19 22v.01" /></svg>
-					</div>
-					<div class="text-start">
-						<h3 class="text-xs sm:text-sm !font-bold uppercase text-gray-900 mb-0">
-						{{ __("Cart is Empty") }}
-						</h3>
-						<p class="text-[10px] sm:text-xs text-gray-500 font-medium max-w-xs leading-relaxed mt-0.5">
-							{{ __("Scan a barcode, search items, or select a quick action below to begin.") }}
-						</p>
-					</div>
-				</div>
-
-				<!-- Quick Actions Grid (Pixel-Sharp Square Cells with 1px border lines) -->
-				<div class="w-full max-w-lg grid grid-cols-3 gap-1 shadow-sm select-none">
-					<!-- View Shift -->
-					<button
-						type="button"
-						@click="$emit('view-shift')"
-						data-nav="quick-action"
-						class="relative aspect-square w-full flex flex-col items-center justify-center p-2 bg-white hover:bg-blue-50/40 active:bg-blue-100 transition-colors touch-manipulation group rounded-none"
-						:title="__('View current shift details')"
-					>
-						<kbd class="absolute top-1 right-1 px-1 py-0.5 text-[12px] font-mono font-bold tracking-wider text-blue-500 bg-blue-50 border border-blue-100 rounded-none uppercase scale-90 leading-none select-none pointer-events-none">Alt+W</kbd>
-						<div class="text-blue-600 mb-1.5 flex justify-center items-center">
-							<svg
-								class="w-5 h-5"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								stroke-width="2"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-								/>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
-								/>
-							</svg>
-						</div>
-						<span class="text-[10px] sm:text-xs !font-medium text-center leading-tight px-0.5 group-hover:text-blue-700 transition-colors">
-							{{ __("View Shift") }}
-						</span>
-					</button>
-
-					<!-- Draft Invoices -->
-					<button
-						type="button"
-						@click="$emit('show-drafts')"
-						data-nav="quick-action"
-						class="relative aspect-square w-full flex flex-col items-center justify-center p-2 bg-white hover:bg-purple-50/40 active:bg-purple-100 transition-colors touch-manipulation group rounded-none"
-						:title="__('View draft invoices')"
-					>
-						<kbd class="absolute top-1 right-1 px-1 py-0.5 text-[12px] font-mono font-bold tracking-wider text-purple-500 bg-purple-50 border border-purple-100 rounded-none uppercase scale-90 leading-none select-none pointer-events-none">Alt+D</kbd>
-						<div class="text-purple-600 mb-1.5 flex justify-center items-center">
-							<svg
-								class="w-5 h-5"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								stroke-width="2"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-								/>
-							</svg>
-						</div>
-						<span class="text-[10px] sm:text-xs !font-medium text-center leading-tight px-0.5 group-hover:text-purple-700 transition-colors">
-							{{ __("Drafts") }}
-						</span>
-					</button>
-
-					<!-- Invoice History -->
-					<button
-						type="button"
-						@click="$emit('show-history')"
-						data-nav="quick-action"
-						class="relative aspect-square w-full flex flex-col items-center justify-center p-2 bg-white hover:bg-gray-100 active:bg-gray-200 transition-colors touch-manipulation group rounded-none"
-						:title="__('View invoice history')"
-					>
-						<kbd class="absolute top-1 right-1 px-1 py-0.5 text-[12px] font-mono font-bold tracking-wider text-gray-500 bg-gray-100 border border-gray-200 rounded-none uppercase scale-90 leading-none select-none pointer-events-none">Alt+H</kbd>
-						<div class="text-gray-600 mb-1.5 flex justify-center items-center">
-							<svg
-								class="w-5 h-5"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								stroke-width="2"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-								/>
-							</svg>
-						</div>
-						<span class="text-[10px] sm:text-xs !font-medium text-center leading-tight px-0.5 group-hover:text-gray-900 transition-colors">
-							{{ __("History") }}
-						</span>
-					</button>
-
-					<!-- Return Invoice -->
-					<button
-						type="button"
-						@click="settingsStore.allowReturn ? $emit('show-return') : null"
-						data-nav="quick-action"
-						class="relative aspect-square w-full flex flex-col items-center justify-center p-2 bg-white transition-colors touch-manipulation group rounded-none"
-						:class="settingsStore.allowReturn
-							? 'hover:bg-red-50/40 active:bg-red-100 cursor-pointer'
-							: 'opacity-40 cursor-not-allowed'
-						"
-						:title="settingsStore.allowReturn ? __('Process return invoice') : __('Return operations restricted for this profile')"
-					>
-						<kbd class="absolute top-1 right-1 px-1 py-0.5 text-[12px] font-mono font-bold tracking-wider text-red-500 bg-red-50 border border-red-100 rounded-none uppercase scale-90 leading-none select-none pointer-events-none">Alt+R</kbd>
-						<div class="text-red-600 mb-1.5 flex justify-center items-center">
-							<svg
-								class="w-5 h-5"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								stroke-width="2"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"
-								/>
-							</svg>
-						</div>
-						<span class="text-[10px] sm:text-xs !font-medium text-center leading-tight px-0.5 group-hover:text-red-700 transition-colors">
-							{{ __("Return") }}
-						</span>
-					</button>
-
-					<!-- Create Customer -->
-					<button
-						type="button"
-						@click="$emit('create-customer', '')"
-						data-nav="quick-action"
-						class="relative aspect-square w-full flex flex-col items-center justify-center p-2 bg-white hover:bg-green-50/40 active:bg-green-100 transition-colors touch-manipulation group rounded-none"
-						:title="__('Create new customer')"
-					>
-						<div class="text-green-600 mb-1.5 flex justify-center items-center">
-							<svg
-								class="w-5 h-5"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								stroke-width="2"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"
-								/>
-							</svg>
-						</div>
-						<span class="text-[10px] sm:text-xs !font-medium text-center leading-tight px-0.5 group-hover:text-green-700 transition-colors">
-							{{ __("New Customer") }}
-						</span>
-					</button>
-					
-					<!-- Close Shift -->
-					<button
-						type="button"
-						@click="isCloseShiftAllowed ? $emit('close-shift') : null"
-						data-nav="quick-action"
-						class="relative aspect-square w-full flex flex-col items-center justify-center p-2 bg-white transition-colors touch-manipulation group rounded-none"
-						:class="isCloseShiftAllowed
-							? 'hover:bg-orange-50/40 active:bg-orange-100 cursor-pointer'
-							: 'opacity-40 cursor-not-allowed'
-						"
-						:title="isCloseShiftAllowed ? __('Close current shift') : __('Close shift restricted to authorized roles')"
-					>
-						<div class="text-orange-600 mb-1.5 flex justify-center items-center">
-							<svg
-								class="w-5 h-5"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								stroke-width="2"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-								/>
-							</svg>
-						</div>
-						<span class="text-[10px] sm:text-xs !font-medium text-center leading-tight px-0.5 group-hover:text-orange-700 transition-colors">
-							{{ __("Close Shift") }}
-						</span>
-					</button>
-
-					
-				</div>
-			</div>
-
-			<div v-else class="flex flex-col border-t border-black divide-y divide-gray-200">
-				<div
-					v-for="(item, index) in sortedItems"
-					:key="item.item_code + '-' + (item.uom || '') + (item.is_free_item ? '-free' : '')"
-					ref="cartItemRefs"
-					@click.stop="handleCartItemRowClick(item, index)"
-					:class="[
-						'cart-item-row p-3 transition-all items-center duration-75 flex gap-3 cursor-pointer group select-none border-l-4',
-						index === focusedCartItemIndex
-							? 'bg-gray-100/90 border-l-black font-semibold pl-2.5 shadow-sm'
-							: 'border-l-transparent',
-						item.is_free_item
-							? 'bg-green-50/30 cursor-default'
-							: 'bg-white hover:bg-gray-50/50'
-					]"
-				>
-					<!-- Row Index -->
-					<span class="text-[14px] font-mono font-bold text-gray-900 w-5 text-center flex-shrink-0 select-none leading-none self-start pt-0.5">
-						{{ String(index + 1).padStart(2, '0') }}
-					</span>
-
-					<!-- Item Image Thumbnail -->
-					<div
-						v-if="!settingsStore.hideImages"
-						class="w-12 h-12 sm:w-12 sm:h-12 bg-gray-50 flex-shrink-0 flex items-center justify-center overflow-hidden border border-gray-200"
-					>
-						<img
-							v-if="item.image"
-							:src="item.image"
-							:alt="item.item_name"
-							loading="lazy"
-							width="52"
-							height="52"
-							decoding="async"
-							class="w-full h-full object-cover"
-						/>
-						<svg
-							v-else
-							class="h-5 w-5 text-gray-300"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="1.5"
-								d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
-							/>
-						</svg>
-					</div>
-
-					<!-- Item Content -->
-					<div class="flex-1 min-w-0 flex flex-col justify-between">
-						<!-- Header: Item Name, Badges & Delete -->
-						<div class="flex items-start justify-between gap-2 mb-0">
-							<div class="flex flex-col min-w-0 flex-1">
-								<div class="flex items-baseline gap-1.5 flex-wrap">
-									<h4 class="text-xs sm:text-[13px] font-bold text-gray-900 truncate leading-tight">
-										{{ item.item_name }}
-									</h4>
-									<span v-if="item.item_code" class="text-[9px] font-semibold text-gray-600 font-mono">
-										#{{ item.item_code }}
-									</span>
-								</div>
-								
-								<!-- Badges row below title for cleaner spacing -->
-								<div class="flex items-center gap-1.5 mt-1 flex-wrap">
-									<!-- Free Item Badge -->
-									<span
-										v-if="item.free_qty && item.free_qty > 0"
-										class="inline-flex items-center px-1.5 py-0.5 bg-green-50 text-green-700 rounded-none text-[9px] font-bold font-mono border border-green-200"
-										:title="item.is_free_item ? __('Free item') : __('{0} free item(s) included', [item.free_qty])"
-									>
-										{{ item.is_free_item ? __("FREE") : __("+{0} FREE", [item.free_qty]) }}
-									</span>
-									<!-- Discount Badge -->
-									<div
-										v-if="item.discount_amount && item.discount_amount > 0"
-										class="inline-flex items-center px-1.5 py-0.5 bg-red-50 text-red-700 rounded-none text-[9px] font-bold border border-red-100 font-mono"
-									>
-										{{
-											__("{0}% OFF", [
-												Number(item.discount_percentage).toFixed(0),
-											])
-										}}
-									</div>
-								</div>
-							</div>
-
-							<!-- Delete Button -->
+				<span v-if="isCards && !settingsStore.hideImages" class="ln__pic">
+					<img v-if="item.image" class="pic" :src="item.image" alt="" decoding="async" />
+					<WaIcon v-else name="image" size="md" />
+				</span>
+				<component :is="isCards ? 'div' : 'span'" :class="isCards ? 'ln__body' : 'lc__n'">
+					<b :class="{ ln__name: isCards }" :title="`${item.item_name} — ${item.item_code}`">{{ item.item_name }}</b>
+					<small :class="{ ln__meta: isCards }">
+						<span class="lc__m">
+							<span class="num">{{ formatAmount(item.rate) }}</span> ×
+							<span class="num">{{ formatQuantity(item.quantity) }}</span>
 							<button
-								v-if="!item.is_free_item"
+								v-if="canChangeUom(item)"
 								type="button"
-								@click.stop="$emit('remove-item', item.item_code, item.uom)"
-								class="text-gray-600 hover:text-red-600 active:text-red-700 transition-colors flex-shrink-0 p-0.5 -mt-0.5 touch-manipulation"
-								:aria-label="__('Remove {0}', [item.item_name])"
-								:title="__('Remove item')"
-							>
-								<svg
-									class="h-4 w-4"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-									stroke-width="2"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										d="M6 18L18 6M6 6l12 12"
-									/>
-								</svg>
-							</button>
-						</div>
+								class="tk__uom"
+								:title="__('Click to change unit')"
+								aria-haspopup="listbox"
+								:aria-expanded="openUomDropdown === uomKey(item)"
+								@click.stop="toggleUomDropdown(item.item_code, item.uom)"
+								@dblclick.stop
+							>{{ uomLabel(item) }}<WaIcon name="caret" size="xs" /></button>
+							<template v-else>{{ uomLabel(item) }}</template>
+						</span>
+						<span v-if="item.free_qty > 0 || item.is_free_item" class="ln__free">
+							{{ item.is_free_item ? __("Free") : __("+{0} free", [item.free_qty]) }}
+						</span>
+						<span v-if="item.discount_amount > 0" class="ln__disc">
+							{{ __("{0}% off", [formatQuantity(Number(item.discount_percentage || 0).toFixed(1))]) }}
+						</span>
+						<span v-if="item.is_rate_manually_edited" class="ln__disc">{{ __("Edited price") }}</span>
+						<span v-if="showsWarehouse(item)" class="ln__wh">{{ item.warehouse }}</span>
+						<span v-if="item.remarks" class="ln__note" :title="item.remarks"><WaIcon name="note" size="xs" />{{ item.remarks }}</span>
+					</small>
+				</component>
 
-						<!-- Single Row: Quantity Counter, UOM, Price & Total -->
-						<div class="flex items-center justify-between gap-2 mt-1">
-							<div class="flex items-center gap-2 flex-wrap">
-								<!-- Quantity Counter -->
-								<!-- For free items, show static quantity badge -->
-								<div
-									v-if="item.is_free_item"
-									class="flex items-center bg-green-50 border border-green-200 rounded-none px-2 h-6 sm:h-7 font-mono"
-								>
-									<span class="text-xs font-bold text-green-700">{{ item.quantity }}</span>
-								</div>
-								<!-- For serial items, show serial badge with edit button -->
-								<div
-									v-else-if="item.has_serial_no && item.serial_no"
-									class="flex items-center gap-1"
-									@click.stop
-								>
-									<!-- Serial count badge -->
-									<div
-										class="flex items-center bg-gray-50 border border-gray-400 rounded-none px-1.5 h-6 sm:h-7 font-mono"
-									>
-										<FeatherIcon
-											name="hash"
-											class="w-3 h-3 text-gray-500 me-0.5"
-										/>
-										<span class="text-xs font-bold text-gray-900">{{ item.quantity }}</span>
-									</div>
-									<!-- Edit button -->
-									<button
-										type="button"
-										@click="openEditDialog(item)"
-										class="flex items-center justify-center w-6 h-6 sm:w-7 sm:h-7 bg-white hover:bg-gray-50 active:bg-gray-100 text-gray-900 rounded-none border border-black transition-colors"
-										:title="__('Edit serials')"
-									>
-										<FeatherIcon name="edit-2" class="w-3 h-3" />
-									</button>
-								</div>
-								<!-- For non-serial items, show normal quantity controls -->
-								<div
-									v-else
-									:class="[
-										'flex items-center bg-white border rounded-none overflow-hidden h-6 sm:h-7',
-										item.is_resolved_barcode ? 'border-amber-300' : 'border-gray-400'
-									]"
-								>
-									<button
-										type="button"
-										@click.stop="decrementQuantity(item)"
-										:disabled="item.is_resolved_barcode"
-										:class="[
-											'w-6 h-full flex items-center justify-center font-bold transition-colors touch-manipulation border-e border-gray-400',
-											item.is_resolved_barcode
-												? 'bg-gray-50 text-gray-600 cursor-not-allowed border-amber-200'
-												: 'bg-white hover:bg-gray-100 text-gray-900'
-										]"
-										:aria-label="__('Decrease quantity')"
-										:title="item.is_resolved_barcode ? __('Quantity locked (barcode item)') : __('Decrease quantity')"
-									>
-										<svg
-											class="w-3 h-3"
-											fill="none"
-											stroke="currentColor"
-											viewBox="0 0 24 24"
-											stroke-width="2.5"
-										>
-											<path
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												d="M20 12H4"
-											/>
-										</svg>
-									</button>
-									<input
-										:value="formatQuantity(item.quantity)"
-										@click.stop
-										@input="updateQuantity(item, $event.target.value)"
-										@blur="handleQuantityBlur(item)"
-										@keydown.enter="$event.target.blur()"
-										type="text"
-										inputmode="decimal"
-										:disabled="item.is_resolved_barcode"
-										:class="[
-											'w-12 sm:w-14 h-full text-center border-0 text-xs font-mono font-bold focus:outline-none p-0',
-											item.is_resolved_barcode
-												? 'bg-amber-50/50 text-amber-700 cursor-not-allowed'
-												: 'bg-white text-gray-900'
-										]"
-										:aria-label="__('Quantity')"
-										:title="item.is_resolved_barcode ? __('Quantity locked (barcode item)') : ''"
-									/>
-									<button
-										type="button"
-										@click.stop="incrementQuantity(item)"
-										:disabled="item.is_resolved_barcode"
-										:class="[
-											'w-6 h-full flex items-center justify-center font-bold transition-colors touch-manipulation border-s border-gray-400',
-											item.is_resolved_barcode
-												? 'bg-gray-50 text-gray-600 cursor-not-allowed border-amber-200'
-												: 'bg-white hover:bg-gray-100 text-gray-900'
-										]"
-										:aria-label="__('Increase quantity')"
-										:title="item.is_resolved_barcode ? __('Quantity locked (barcode item)') : __('Increase quantity')"
-									>
-										<svg
-											class="w-3 h-3"
-											fill="none"
-											stroke="currentColor"
-											viewBox="0 0 24 24"
-											stroke-width="2.5"
-										>
-											<path
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												d="M12 4v16m8-8H4"
-											/>
-										</svg>
-									</button>
-								</div>
+				<span :class="{ ln__ctl: isCards }" @click.stop="selectLine(index)" @dblclick.stop>
+					<!-- Free line: the quantity follows the offer -->
+					<span v-if="item.is_free_item" class="step step--ro"><b class="num">{{ formatQuantity(item.quantity) }}</b></span>
+					<!-- Serial numbers decide the quantity -->
+					<span v-else-if="item.has_serial_no && item.serial_no" class="step">
+						<button type="button" :title="__('Edit serials')" :aria-label="__('Edit serials')" @click="openEditDialog(item)"><WaIcon name="edit" /></button>
+						<b class="num step__w">{{ item.quantity }}</b>
+					</span>
+					<!-- Quantity came from a scale barcode -->
+					<span v-else-if="item.is_resolved_barcode" class="step" :title="__('Quantity locked (barcode item)')">
+						<button
+							type="button"
+							class="is-del"
+							:title="__('Remove item')"
+							:aria-label="__('Remove {0}', [item.item_name])"
+							@click="$emit('remove-item', item.item_code, item.uom)"
+						><WaIcon name="trash" /></button>
+						<b class="num step__w">{{ formatQuantity(item.quantity) }}</b>
+					</span>
+					<span v-else class="step">
+						<button
+							type="button"
+							:class="{ 'is-del': isLastStep(item) }"
+							:aria-label="isLastStep(item) ? __('Remove {0}', [item.item_name]) : __('Decrease quantity')"
+							:title="isLastStep(item) ? __('Remove item') : __('Decrease quantity')"
+							@click="decrementQuantity(item)"
+						><WaIcon :name="isLastStep(item) ? 'trash' : 'minus'" /></button>
+						<input
+							class="num"
+							type="text"
+							inputmode="decimal"
+							autocomplete="off"
+							:value="formatQuantity(item.quantity)"
+							:aria-label="__('Quantity')"
+							@focus="$event.target.select()"
+							@input="updateQuantity(item, $event.target.value)"
+							@blur="handleQuantityBlur(item)"
+							@keydown.enter.stop.prevent="$event.target.blur()"
+						/>
+						<button type="button" :aria-label="__('Increase quantity')" :title="__('Increase quantity')" @click="incrementQuantity(item)"><WaIcon name="plus2" /></button>
+					</span>
+				</span>
 
-								<!-- UOM Selector Dropdown -->
-								<div class="relative group/uom" @click.stop>
-									<button
-										type="button"
-										@click="toggleUomDropdown(item.item_code, item.uom)"
-										:disabled="
-											item.is_resolved_barcode || !item.item_uoms || item.item_uoms.length === 0
-										"
-										:class="[
-											'h-6 sm:h-7 text-[10px] sm:text-xs font-bold rounded-none ps-2 pe-5 transition-all touch-manipulation flex items-center justify-center min-w-[45px]',
-											item.is_resolved_barcode
-												? 'bg-amber-50 text-amber-700 border border-amber-300 cursor-not-allowed'
-												: item.item_uoms && item.item_uoms.length > 0
-													? 'bg-white hover:bg-gray-50 text-gray-900 border border-gray-400 cursor-pointer'
-													: 'bg-gray-50 text-gray-600 border border-gray-200 cursor-not-allowed opacity-60',
-										]"
-										:title="
-											item.is_resolved_barcode
-												? __('UOM locked (barcode item)')
-												: item.item_uoms && item.item_uoms.length > 0
-													? __('Click to change unit')
-													: __('Only one unit available')
-										"
-									>
-										{{
-											item.uom ||
-											item.stock_uom ||
-											__("Nos", null, "UOM")
-										}}
-									</button>
-									<svg
-										:class="[
-											'absolute end-1.5 top-1/2 -translate-y-1/2 w-2.5 h-2.5 pointer-events-none transition-transform',
-											openUomDropdown === `${item.item_code}-${item.uom}`
-												? 'rotate-180'
-												: '',
-											item.is_resolved_barcode
-												? 'text-amber-600'
-												: item.item_uoms && item.item_uoms.length > 0
-													? 'text-gray-900'
-													: 'text-gray-600',
-										]"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-										stroke-width="2.5"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M19 9l-7 7-7-7"
-										/>
-									</svg>
-									<div
-										v-if="
-											openUomDropdown ===
-												`${item.item_code}-${item.uom}` &&
-											item.item_uoms &&
-											item.item_uoms.length > 0
-										"
-										class="absolute top-full start-0 mt-0.5 bg-white border border-gray-400 rounded-none shadow-none z-50 min-w-full overflow-hidden"
-									>
-										<button
-											type="button"
-											@click="selectUom(item, item.stock_uom)"
-											:class="[
-												'w-full text-start px-2 py-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-colors border-b border-gray-300 last:border-0 rounded-none',
-												(item.uom || item.stock_uom) === item.stock_uom
-													? 'bg-gray-100 text-gray-900 font-extrabold'
-													: 'text-gray-700 hover:bg-gray-100',
-											]"
-										>
-											{{ item.stock_uom || __("Nos", null, "UOM") }}
-										</button>
-										<button
-											v-for="uomData in item.item_uoms"
-											:key="uomData.uom"
-											type="button"
-											@click="selectUom(item, uomData.uom)"
-											:class="[
-												'w-full text-start px-2 py-1.5 text-[10px] sm:text-xs font-bold uppercase tracking-wider transition-colors border-b border-gray-300 last:border-0 rounded-none',
-												(item.uom || item.stock_uom) === uomData.uom
-													? 'bg-gray-100 text-gray-900 font-extrabold'
-													: 'text-gray-700 hover:bg-gray-100',
-											]"
-										>
-											{{ uomData.uom }}
-										</button>
-									</div>
-								</div>
+				<span :class="[isCards ? 'ln__total' : 'lc__t', 'num']">{{ formatAmount(item.amount || item.rate * item.quantity) }}</span>
+			</div>
+		</div>
 
-								<!-- Price -->
-								<span class="text-[10px] sm:text-xs font-mono text-gray-600">
-									@ {{ formatCurrency(item.rate) }}
-								</span>
-							</div>
+		<div class="tk__selbar" :hidden="!editableLine">
+			<button v-if="editableLine" type="button" class="ln__opt" :title="__('Quantity, price, discount and note')" @click="openEditDialog(editableLine)">
+				<WaIcon name="edit" />
+				<span>{{ __("Edit line") }}</span>
+				<small>{{ editableLine.item_name }}</small>
+				<kbd class="kbd">Alt+E</kbd>
+			</button>
+		</div>
 
-							<!-- Item Total -->
-							<div class="text-end flex-shrink-0 flex flex-col justify-end">
-								<div
-									class="text-xs sm:text-sm font-mono !font-bold text-gray-900 leading-none"
-								>
-									{{
-										formatCurrency(
-											item.amount || item.rate * item.quantity
-										)
-									}}
-								</div>
-							</div>
-						</div>
+		<div class="tk__foot">
+			<div class="tk__sums">
+				<span>{{ __("Qty") }} <b class="num">{{ formatQuantity(totalQuantity) }}</b> · {{ __("Items") }} <b class="num">{{ items.length }}</b></span>
+				<span class="tk__sum">{{ __("Sum") }} <b class="num">{{ formatAmount(displaySubtotal) }}</b></span>
+				<span v-if="taxAmount > 0" class="tk__sum">{{ __("Tax") }} <b class="num">{{ formatAmount(taxAmount) }}</b></span>
+				<span v-if="discountAmount > 0" class="tk__sum is-disc">{{ __("Discount") }} <b class="num">{{ formatAmount(-discountAmount) }}</b></span>
+			</div>
+			<div class="tk__acts">
+				<button type="button" class="tk__act" :disabled="items.length === 0" :title="`${__('Hold order as draft')} (F9)`" @click="$emit('save-draft')">
+					<WaIcon name="pause" />{{ __("Draft") }}<kbd class="kbd kbd--on-dark">F9</kbd>
+				</button>
+				<button v-if="settingsStore.showOffers" type="button" class="tk__act" :disabled="items.length === 0" :title="__('View all available offers')" @click="$emit('show-offers')">
+					<WaIcon name="gift" />{{ __("Offers") }}<b v-if="appliedOfferCount > 0" class="tk__cnt num">{{ appliedOfferCount }}</b>
+				</button>
+				<button v-if="settingsStore.showCoupon" type="button" class="tk__act" :disabled="items.length === 0" :title="__('Apply coupon code')" @click="$emit('apply-coupon')">
+					<WaIcon name="tag" />{{ __("Coupon") }}<b v-if="availableGiftCards.length > 0" class="tk__cnt num">{{ availableGiftCards.length }}</b>
+				</button>
+				<button type="button" class="tk__act" :disabled="items.length === 0" :title="`${__('Clear all items')} (Alt+Delete)`" @click="$emit('clear-cart')">
+					<WaIcon name="trash" />{{ __("Cancel") }}
+				</button>
+			</div>
+			<div class="tk__payrow">
+				<button type="button" class="pay" :disabled="items.length === 0" :aria-label="__('Proceed to payment')" @click="handleProceedToPayment">
+					<span class="pay__l">{{ __("Pay now") }}<kbd class="kbd kbd--on-accent kbd--keep">F8</kbd></span>
+					<span class="pay__r"><b class="num">{{ formatAmount(displayGrandTotal) }}</b><small>{{ currencySymbol }}</small></span>
+				</button>
+			</div>
+		</div>
+
+		<!-- Unit menu, in <body> so the scrolling list cannot clip it -->
+		<Teleport to="body">
+			<div v-if="uomItem" ref="uomMenu" class="pop pop--fixed pop--uom" role="listbox" :aria-label="__('Unit')" :style="uomMenuStyle" @keydown="handleUomMenuKeydown">
+				<button
+					v-for="uom in uomChoices(uomItem)"
+					:key="uom"
+					type="button"
+					role="option"
+					:class="['pop__i', { 'is-on': uom === uomLabel(uomItem) }]"
+					:aria-selected="uom === uomLabel(uomItem)"
+					@click="selectUom(uomItem, uom)"
+				><span class="pop__t">{{ uom }}</span><WaIcon v-if="uom === uomLabel(uomItem)" name="tick" /></button>
+			</div>
+		</Teleport>
+
+		<!-- Invoice actions -->
+		<WaDialog v-model="showMore" :title="__('Invoice actions')" class="sm-dlg more-dlg">
+			<div class="more">
+				<button type="button" class="more__b" @click="runMore(() => $emit('create-customer', ''))">
+					<span class="more__i"><WaIcon name="plus" size="md" /></span>
+					<span><b>{{ __("New Customer") }}</b></span>
+				</button>
+				<template v-if="customer">
+					<button type="button" class="more__b" @click="runMore(() => $emit('edit-customer', customer))">
+						<span class="more__i"><WaIcon name="user" size="md" /></span>
+						<span><b>{{ __("Edit customer details") }}</b><small>{{ customerName }}</small></span>
+					</button>
+					<button type="button" class="more__b" @click="runMore(removeCustomer)">
+						<span class="more__i"><WaIcon name="x" size="md" /></span>
+						<span><b>{{ __("Remove customer") }}</b></span>
+					</button>
+				</template>
+				<div v-if="items.length > 1" class="lf">
+					<span class="sd-l">{{ __("Sort Cart") }}</span>
+					<div class="seg seg--wrap" role="group" :aria-label="__('Sort cart items')">
+						<button type="button" :class="{ 'is-on': !cartSortBy }" :aria-pressed="!cartSortBy" @click="handleCartSortToggle(null)">{{ __("No Sorting") }}</button>
+						<button
+							v-for="option in CART_SORT_OPTIONS"
+							:key="option.field"
+							type="button"
+							:class="{ 'is-on': cartSortBy === option.field }"
+							:aria-pressed="cartSortBy === option.field"
+							@click="handleCartSortToggle(option.field)"
+						>{{ option.label }}<WaIcon v-if="cartSortBy === option.field" :name="cartSortOrder === 'asc' ? 'caretUp' : 'caret'" size="xs" /></button>
 					</div>
 				</div>
 			</div>
-		</div>
+		</WaDialog>
 
-		<!-- Totals Summary -->
-		<div v-if="items.length > 0" class="p-3 bg-white select-none border-t border-gray-300">
-			<!-- Summary Details Table -->
-			<div class="flex flex-col gap-1.5 !text-[14px] sm:text-xs text-gray-900 mb-3">
-				<!-- Total Qty Row -->
-				<div class="flex items-center justify-between">
-					<span class="text-gray-900 uppercase tracking-wider font-semibold">{{ __("Total Qty") }}</span>
-					<span class="text-gray-900 font-bold text-end font-mono">{{
-						formatQuantity(totalQuantity)
-					}}</span>
-				</div>
-				
-				<!-- Subtotal Row -->
-				<div class="flex items-center justify-between">
-					<span class="text-gray-900 uppercase tracking-wider font-semibold">{{ __("Subtotal") }}</span>
-					<span class="text-gray-900 font-bold text-end font-mono">{{
-						formatCurrency(displaySubtotal)
-					}}</span>
-				</div>
-
-				<!-- Discount Row (if any) -->
-				<div
-					v-if="discountAmount > 0"
-					class="flex items-center justify-between text-red-600 font-semibold"
-				>
-					<span class="uppercase tracking-wider flex items-center gap-1">
-						<span class="w-1.5 h-1.5 rounded-full bg-red-500 inline-block animate-pulse"></span>
-						{{ __("Discount") }}
-					</span>
-					<span class="font-bold text-end font-mono">-{{
-						formatCurrency(discountAmount)
-					}}</span>
-				</div>
-
-				<!-- Tax Row -->
-				<div class="flex items-center justify-between">
-					<span class="text-gray-900 uppercase tracking-wider font-semibold">{{ __("Tax") }}</span>
-					<span class="text-gray-900 font-bold text-end font-mono">{{
-						formatCurrency(taxAmount)
-					}}</span>
-				</div>
-			</div>
-
-			<!-- Grand Total Line -->
-			<div class="border-t border-black pt-3.5 pb-1 mb-3.5">
-				<div class="flex items-baseline justify-between">
-					<span class="text-[14px] !font-bold text-gray-900 uppercase tracking-wider font-bold">{{
-						__("Total to Pay")
-					}}</span>
-					<span
-						class="text-2xl !font-bold text-black text-end font-mono tracking-tight"
-					>
-						{{ formatCurrency(displayGrandTotal) }}
-					</span>
-				</div>
-			</div>
-
-			<!-- Action Buttons -->
-			<div class="flex gap-2">
-				<!-- Checkout Button (Primary) -->
-				<button
-					type="button"
-					@click="handleProceedToPayment"
-					:disabled="items.length === 0"
-					:class="[
-						'flex-1 py-3.5 px-4 rounded-none font-black text-xs transition-all flex items-center justify-center touch-manipulation border border-black uppercase tracking-widest',
-						items.length === 0
-							? 'bg-gray-100 border-gray-300 text-gray-600 cursor-not-allowed shadow-none'
-							: 'bg-black text-white hover:bg-gray-900 active:bg-black',
-					]"
-					:aria-label="__('Proceed to payment')"
-				>
-					<svg
-						class="w-4 h-4 me-2 flex-shrink-0"
-						fill="none"
-						stroke="currentColor"
-						viewBox="0 0 24 24"
-						stroke-width="2"
-					>
-						<path
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"
-						/>
-					</svg>
-					<span>{{ __("Checkout") }}</span>
-				</button>
-
-				<!-- Hold Order Button (Secondary) -->
-				<button
-					type="button"
-					@click="$emit('save-draft')"
-					class="flex-1 py-3.5 px-4 rounded-none font-black text-xs text-orange-600 bg-white border border-orange-600 hover:bg-orange-50 active:bg-orange-100 transition-all touch-manipulation flex items-center justify-center uppercase tracking-widest"
-					:aria-label="__('Hold order as draft')"
-				>
-					<svg
-						class="w-4 h-4 me-2 flex-shrink-0"
-						fill="none"
-						stroke="currentColor"
-						viewBox="0 0 24 24"
-						stroke-width="2"
-					>
-						<path
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"
-						/>
-					</svg>
-					<span>{{ __("Hold") }}</span>
-				</button>
-			</div>
-		</div>
-
-		<!-- Edit Item Dialog -->
 		<EditItemDialog
 			v-model="showEditDialog"
 			:item="selectedItem"
 			:warehouses="warehouses"
 			:currency="currency"
 			@update-item="handleUpdateItem"
+			@remove-item="handleRemoveFromDialog"
 		/>
-
-	</div>
+	</section>
 </template>
 
 <script setup>
@@ -1261,20 +341,19 @@ import { usePOSShiftStore } from "@/stores/posShift"
 import { useBootstrapStore } from "@/stores/bootstrap"
 import {
 	DEFAULT_CURRENCY,
-	formatCurrency as formatCurrencyUtil,
+	formatCurrencyNumber,
+	getCurrencySymbol,
 } from "@/utils/currency"
 import { useFormatters } from "@/composables/useFormatters"
 import { useCartSort } from "@/composables/useCartSort"
 import { isOffline } from "@/utils/offline"
-import { offlineWorker } from "@/utils/offline/workerClient"
-import { logger } from "@/utils/logger"
-import { FeatherIcon } from "frappe-ui"
-
-const log = logger.create("InvoiceCart")
+import { useDisplay } from "@/composables/useDisplay"
+import { usePOSUIStore } from "@/stores/posUI"
 import { createResource } from "frappe-ui"
-import { computed, onBeforeUnmount, onMounted, ref, watch, watchEffect, nextTick } from "vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
 import EditItemDialog from "./EditItemDialog.vue"
-const cartContainer = ref(null)
 import OrderType from "./OrderType.vue"
 import TableSelector from "./TableSelector.vue"
 
@@ -1290,6 +369,8 @@ const offersStore = usePOSOffersStore() // Pinia store for offers/promotions
 const customerSearchStore = useCustomerSearchStore() // Pinia store for customer search
 const shiftStore = usePOSShiftStore() // Pinia store for shift details
 const bootstrapStore = useBootstrapStore()
+const uiStore = usePOSUIStore()
+const { cartView, isMobile } = useDisplay()
 const { formatQuantity } = useFormatters() // Quantity formatting utilities
 
 function handleProceedToPayment() {
@@ -1386,70 +467,86 @@ const emit = defineEmits([
 	"show-history", // () - Show invoice history
 	"show-return", // () - Open return invoice dialog
 	"close-shift", // () - Close current shift
-	// "create-sales-order", // () - Create Sales Order // Removed as per instruction
+	"close-cart", // () - Phone: close the cart sheet
 ])
 
 // Cart sort composable (must be after defineProps)
 const {
 	cartSortBy,
 	cartSortOrder,
-	showCartSortDropdown,
 	sortedItems,
 	CART_SORT_OPTIONS,
-	CART_SORT_ICONS,
-	toggleCartSortDropdown,
 	handleCartSortToggle,
-	getCartSortLabel,
-	getCartSortIconState,
 } = useCartSort(() => props.items)
 
-watch(() => props.items.length, async (newLen, oldLen) => {
-  if (newLen > oldLen && cartContainer.value) {
-    await nextTick()
-    cartContainer.value.scrollTop = cartContainer.value.scrollHeight
-  }
-})
+const CART_VIEWS = [
+	{ key: "table", icon: "table", label: __("Table") },
+	{ key: "cards", icon: "doc", label: __("Detailed") },
+]
+// A phone always shows the lines with pictures
+const isCards = computed(() => isMobile.value || cartView.value === "cards")
+const cartContainer = ref(null)
+const showMore = ref(false)
 
 /**
  * ============================================================================
  * REACTIVE STATE
  * ============================================================================
  */
-// Customer search state
-const customerSearch = ref("") // Current search query
-const customerSearchContainer = ref(null) // Ref to search container for click-outside detection
-const customerSearchFocused = ref(false) // Track if search input is focused
-// Use Pinia store for allCustomers (shared with CustomerDialog, synced on customer creation)
-const allCustomers = computed(() => customerSearchStore.allCustomers)
-// Sticky loaded flag: becomes true as soon as customers are available and never
-// resets to false — removing a selected customer must not re-disable the field.
-const _customersEverLoaded = ref(customerSearchStore.allCustomers.length > 0)
-watchEffect(() => {
-	if (
-		customerSearchStore.customersLoaded ||
-		customerSearchStore.allCustomers.length > 0
-	) {
-		_customersEverLoaded.value = true
-	}
-})
-/**
- * True once the customer list has been populated for the first time.
- * Used for the search icon/spinner toggle AND for the input disabled state.
- * Deliberately sticky so that removing a customer never re-shows the spinner
- * or re-disables the input.
- */
-const customersLoaded = computed(
-	() => customerSearchStore.customersLoaded || _customersEverLoaded.value,
-)
-const selectedIndex = ref(-1) // Keyboard navigation index for search results
 const availableGiftCards = ref([]) // Available gift cards for current customer
-const previousCustomer = ref(null) // Store previous customer for restore on blur
 
 // Edit item dialog state
 const showEditDialog = ref(false) // Controls edit dialog visibility
 const selectedItem = ref(null) // Item being edited
-const focusedCartItemIndex = ref(-1) // Tracks highlighted cart item index for keyboard shortcuts
-const cartItemRefs = ref([]) // Array of DOM element refs for cart item rows
+
+const lineKey = (item) => `${item.item_code}-${item.uom || ""}${item.is_free_item ? "-free" : ""}`
+
+/**
+ * Selected line: always one, shown by the highlight and the "Edit line" bar.
+ * focusedCartItemIndex is that line while the arrow keys drive the list, else -1.
+ */
+const selectedKey = ref(null)
+const linesHaveKeys = ref(false)
+const touchedKey = ref(null) // Line just added or increased, flashes once
+const selectedLineIndex = computed(() =>
+	sortedItems.value.findIndex((item) => lineKey(item) === selectedKey.value),
+)
+const focusedCartItemIndex = computed({
+	get: () => (linesHaveKeys.value ? selectedLineIndex.value : -1),
+	set: (index) => {
+		linesHaveKeys.value = index >= 0
+		if (index >= 0 && sortedItems.value[index]) selectedKey.value = lineKey(sortedItems.value[index])
+	},
+})
+const editableLine = computed(() => {
+	const item = sortedItems.value[selectedLineIndex.value]
+	return item && !item.is_free_item ? item : null
+})
+
+// Follow the cart: select what was just added, or the neighbour of a removed line
+let knownLines = new Map()
+let touchTimer = null
+watch(
+	() => sortedItems.value.map((item) => [lineKey(item), Number(item.quantity) || 0]),
+	(lines) => {
+		const grown = lines.filter(([key, qty]) => !key.endsWith("-free") && qty > (knownLines.get(key) ?? 0))
+		const lastIndex = [...knownLines.keys()].indexOf(selectedKey.value)
+		knownLines = new Map(lines)
+		if (grown.length) {
+			const key = grown[grown.length - 1][0]
+			selectedKey.value = key
+			touchedKey.value = key
+			clearTimeout(touchTimer)
+			touchTimer = setTimeout(() => (touchedKey.value = null), 600)
+			scrollSelectedLineIntoView()
+		} else if (!knownLines.has(selectedKey.value)) {
+			const next = lines[Math.min(Math.max(lastIndex, 0), lines.length - 1)]
+			selectedKey.value = next ? next[0] : null
+		}
+		if (!lines.length) linesHaveKeys.value = false
+	},
+	{ immediate: true },
+)
 
 // UOM dropdown state - tracks which item's UOM dropdown is open (by item_code)
 const openUomDropdown = ref(null)
@@ -1517,9 +614,6 @@ watch(
 	},
 	{ immediate: true },
 )
-
-// Cart sort dropdown container (template ref for outside-click detection)
-const cartSortContainer = ref(null)
 
 /**
  * ============================================================================
@@ -1606,72 +700,60 @@ watch(
  */
 const appliedOfferCount = computed(() => (props.appliedOffers || []).length)
 
-/**
- * Pre-computed customer lookup map for O(1) access by ID.
- * Rebuilt when allCustomers changes.
- */
-const customerMap = computed(() => {
-	const map = new Map()
-	for (const cust of allCustomers.value) {
-		map.set(cust.name, cust)
+const customerName = computed(() => {
+	const customer = props.customer
+	return customer ? customer.customer_name || customer.name || String(customer) : ""
+})
+
+// The invoice gets its number from the server on save, so none is shown before that
+const docLabel = computed(() =>
+	cartStore.targetDoctype === "Sales Order" ? __("Order") : __("Invoice"),
+)
+const docTitle = computed(() => {
+	const stamp = /^DRAFT-(\d{13})-/.exec(cartStore.currentDraftId || "")
+	if (stamp) {
+		const time = new Date(Number(stamp[1])).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })
+		return __("Draft {0}", [time])
 	}
-	return map
+	if (cartStore.currentDraftId) return __("Draft")
+	return cartStore.targetDoctype === "Sales Order" ? __("New order") : __("New invoice")
 })
 
-/**
- * Instant customer search results with in-memory filtering.
- *
- * Performs zero-latency filtering on the cached customer list.
- * Searches across customer_name, mobile_no, and customer ID.
- * Returns max 20 results to keep dropdown performant.
- *
- * @returns {Array} Filtered customer objects matching search query
- */
-const customerResults = computed(() => {
-	const searchValue = customerSearch.value.trim().toLowerCase()
+const quickActions = computed(() => [
+	{ event: "view-shift", icon: "clock", label: __("View Shift"), key: "Alt+W", title: __("View current shift details") },
+	{ event: "show-drafts", icon: "pause", label: __("Drafts"), key: "Alt+D", title: __("View draft invoices") },
+	{ event: "show-history", icon: "receipt", label: __("History"), key: "Alt+H", title: __("View invoice history") },
+	{
+		event: "show-return",
+		icon: "back",
+		label: __("Return"),
+		key: "Alt+R",
+		disabled: !settingsStore.allowReturn,
+		title: settingsStore.allowReturn
+			? __("Process return invoice")
+			: __("Return operations restricted for this profile"),
+	},
+	{ event: "create-customer", payload: "", icon: "user", label: __("New Customer"), title: __("Create new customer") },
+	{
+		event: "close-shift",
+		icon: "lock",
+		label: __("Close Shift"),
+		disabled: !isCloseShiftAllowed.value,
+		title: isCloseShiftAllowed.value
+			? __("Close current shift")
+			: __("Close shift restricted to authorized roles"),
+	},
+])
 
-	// When focused with no/short search term, show frequent customers (top 5)
-	if (searchValue.length < 2) {
-		if (customerSearchFocused.value) {
-			// Get frequent customer IDs from the store
-			// const frequentIds = customerSearchStore.frequentCustomers.slice(0, 5);
-			// if (frequentIds.length > 0) {
-			// 	const frequentCustomers = [];
-			// 	for (const id of frequentIds) {
-			// 		const cust = customerMap.value.get(id);
-			// 		if (cust) frequentCustomers.push(cust);
-			// 	}
-			// 	return frequentCustomers;
-			// }
-			// If no frequent customers, show first 5 from the list
-			return allCustomers.value.slice(0, 10)
-		}
-		return []
-	}
+function runQuickAction(action) {
+	if ("payload" in action) emit(action.event, action.payload)
+	else emit(action.event)
+}
 
-	// Instant in-memory filter
-	return allCustomers.value
-		.filter((cust) => {
-			const name = (cust.customer_name || "").toLowerCase()
-			const mobile = (cust.mobile_no || "").toLowerCase()
-			const id = (cust.name || "").toLowerCase()
-
-			return (
-				name.includes(searchValue) ||
-				mobile.includes(searchValue) ||
-				id.includes(searchValue)
-			)
-		})
-		.slice(0, 20)
-})
-
-/**
- * Reset keyboard selection index when search results change.
- * Ensures the selection doesn't point to a non-existent result.
- */
-watch(customerResults, () => {
-	selectedIndex.value = -1
-})
+function runMore(action) {
+	showMore.value = false
+	action()
+}
 
 /**
  * Total quantity of all items in cart (including free items).
@@ -1730,208 +812,29 @@ const displayGrandTotal = computed(() => {
  * ============================================================================
  */
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Customer Search Functions
-// ─────────────────────────────────────────────────────────────────────────────
-
 /**
- * Handle customer search input with instant reactivity.
- * Updates the customerSearch ref which triggers computed filtering.
- * @param {Event} event - Input event from search field
+ * Customer picker (CustomerDialog, owned by the page) — creates, searches and selects.
  */
-function handleSearchInput(event) {
-	customerSearch.value = event.target.value
-}
-
-// Track if customer history has been loaded this session
-const customerHistoryLoaded = ref(false)
-
-/**
- * Handle search input focus - shows frequent customers dropdown.
- */
-function announceCustomerSearchActive() {
+function openCustomerPicker() {
 	focusedCartItemIndex.value = -1
-	if (typeof window !== "undefined") {
-		window.dispatchEvent(new CustomEvent("pos-next:customer-search-active"))
-	}
+	window.dispatchEvent(new CustomEvent("pos-next:customer-search-active"))
+	uiStore.showCustomerDialog = true
 }
 
-function handleSearchFocus() {
-	announceCustomerSearchActive()
-	customerSearchFocused.value = true
-	// Load customer history only once per session for faster subsequent focuses
-	if (!customerHistoryLoaded.value) {
-		customerSearchStore.loadCustomerHistory()
-		customerHistoryLoaded.value = true
-	}
-}
-
-/**
- * Handle search input blur - hides dropdown after a short delay.
- * Short delay as fallback for keyboard/tab navigation (mousedown.prevent handles click cases).
- */
-function handleSearchBlur() {
-	// Reduced delay - mousedown.prevent handles most cases, this is just for keyboard nav
-	setTimeout(() => {
-		customerSearchFocused.value = false
-	}, 100)
-}
-
-/**
- * Handle keyboard navigation in customer search dropdown.
- * Supports:
- * - ArrowDown/ArrowUp: Navigate through results
- * - Enter: Select current or auto-select single result
- * - Escape: Clear search
- *
- * @param {KeyboardEvent} event - Keyboard event from search input
- */
-function handleKeydown(event) {
-	const customerNavigationKeys = ["ArrowDown", "ArrowUp", "Enter", "Escape"]
-	if (customerNavigationKeys.includes(event.key)) {
-		event.stopPropagation()
-	}
-
-	if (customerResults.value.length === 0) {
-		if (event.key === "Enter") {
-			event.preventDefault()
-		}
-		return
-	}
-
-	if (event.key === "ArrowDown") {
-		event.preventDefault()
-		announceCustomerSearchActive()
-		selectedIndex.value = Math.min(
-			selectedIndex.value + 1,
-			customerResults.value.length - 1,
-		)
-	} else if (event.key === "ArrowUp") {
-		event.preventDefault()
-		announceCustomerSearchActive()
-		selectedIndex.value = Math.max(selectedIndex.value - 1, -1)
-	} else if (event.key === "Enter") {
-		event.preventDefault()
-		announceCustomerSearchActive()
-		if (
-			selectedIndex.value >= 0 &&
-			selectedIndex.value < customerResults.value.length
-		) {
-			selectCustomer(customerResults.value[selectedIndex.value])
-		} else if (customerResults.value.length === 1) {
-			// Auto-select if only one result
-			selectCustomer(customerResults.value[0])
-		}
-	} else if (event.key === "Escape") {
-		announceCustomerSearchActive()
-		customerSearch.value = ""
-	}
-}
-
-/**
- * Select a customer from search results.
- * Emits select-customer event and resets search state.
- * Tracks customer selection for frequency-based suggestions.
- * @param {Object} cust - Customer object to select
- */
-function selectCustomer(cust) {
-	// Track selection for frequent customers feature
-	customerSearchStore.trackCustomerSelection(cust.name)
-	emit("select-customer", cust)
-	customerSearch.value = ""
-	selectedIndex.value = -1
-	customerSearchFocused.value = false
-	previousCustomer.value = null
-}
-
-/**
- * Remove the selected customer.
- * Clears the customer and focuses the search input.
- */
-async function removeCustomer() {
-	previousCustomer.value = null
-	await clearCustomer()
-}
-
-/**
- * Clear the currently selected customer.
- * Emits select-customer with null to deselect.
- */
-async function clearCustomer() {
+function removeCustomer() {
 	emit("select-customer", null)
-	customerSearch.value = ""
-	selectedIndex.value = -1
-	if (!customerHistoryLoaded.value) {
-		customerSearchStore.loadCustomerHistory()
-		customerHistoryLoaded.value = true
-	}
-
-	// Wait two ticks: first for prop update, second for DOM to switch from
-	// customer-card (v-if="customer") to search-input (v-else) branch.
-	if (props.posProfile && customerSearchStore.allCustomers.length === 0) {
-		customerSearchStore.loadAllCustomers(props.posProfile, true)
-	}
-
-	await nextTick()
-	await nextTick()
-	customerSearchFocused.value = true
-	const searchInput = document.getElementById("cart-customer-search")
-	if (searchInput) {
-		searchInput.focus()
-		searchInput.select()
-	}
 }
 
-/**
- * Open customer creation dialog with current search text.
- * Pre-fills the new customer name with the search query.
- */
-function createNewCustomer() {
-	const searchValue = customerSearch.value
-	// Close dropdown immediately
-	customerSearch.value = ""
-	customerSearchFocused.value = false
-	// Emit event to open customer creation dialog
-	emit("create-customer", searchValue)
+const currencySymbol = computed(() => getCurrencySymbol(props.currency))
+
+/** Amount as plain number: the currency is written once, on the pay button. */
+function formatAmount(amount) {
+	return formatCurrencyNumber(Number.parseFloat(amount || 0), undefined, settingsStore.decimalPrecision)
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Utility Functions
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Get initials from a customer name for avatar display.
- * Returns first letter of first two words, or first two letters if single word.
- *
- * @param {String} name - Customer name
- * @returns {String} 2-letter initials (uppercase)
- */
-function getInitials(name) {
-	if (!name || !name.trim()) return "?"
-	const parts = name.trim().split(/\s+/).filter(Boolean)
-	if (parts.length === 0) return "?"
-	const first = Array.from(parts[0])[0] || "?"
-	if (parts.length >= 2) {
-		const second = Array.from(parts[1])[0] || "?"
-		return (first + second).toUpperCase()
-	}
-	return Array.from(parts[0]).slice(0, 2).join("").toUpperCase()
-}
-
-/**
- * Format a numeric amount as currency string.
- * Uses the component's currency prop for formatting.
- *
- * @param {Number} amount - Amount to format
- * @returns {String} Formatted currency string (e.g., "$1,234.56")
- */
-function formatCurrency(amount) {
-	return formatCurrencyUtil(
-		Number.parseFloat(amount || 0),
-		props.currency,
-		undefined,
-		settingsStore.decimalPrecision,
-	)
+/** Line warehouse, only when it is not the one the profile sells from */
+function showsWarehouse(item) {
+	return props.warehouses.length > 1 && item.warehouse && item.warehouse !== shiftStore.profileWarehouse
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2010,6 +913,11 @@ function decrementQuantity(item) {
 	}
 }
 
+/** The next "−" removes the line */
+function isLastStep(item) {
+	return item.quantity - getSmartStep(item.quantity) <= 0.00001
+}
+
 /**
  * Update quantity from direct input (manual typing).
  * Allows any positive number during typing without rounding.
@@ -2060,13 +968,58 @@ function handleQuantityBlur(item) {
 // UOM (Unit of Measure) Functions
 // ─────────────────────────────────────────────────────────────────────────────
 
+const uomMenu = ref(null)
+const uomMenuStyle = ref({})
+const uomKey = (item) => `${item.item_code}-${item.uom}`
+const uomLabel = (item) => item.uom || item.stock_uom || __("Nos", null, "UOM")
+const canChangeUom = (item) =>
+	!item.is_free_item && !item.is_resolved_barcode && item.item_uoms?.length > 0
+const uomChoices = (item) => [
+	...new Set([item.stock_uom || __("Nos", null, "UOM"), ...item.item_uoms.map((uomData) => uomData.uom)]),
+]
+const uomItem = computed(() =>
+	openUomDropdown.value === null
+		? null
+		: sortedItems.value.find((item) => canChangeUom(item) && uomKey(item) === openUomDropdown.value) || null,
+)
+
 /**
  * Toggle UOM dropdown visibility for an item.
  * Uses unique key combining item_code + uom to handle same item with different UOMs.
  */
-function toggleUomDropdown(itemCode, uom) {
+async function toggleUomDropdown(itemCode, uom) {
 	const key = `${itemCode}-${uom}`
 	openUomDropdown.value = openUomDropdown.value === key ? null : key
+	if (!uomItem.value) return
+
+	const row = findLineElement(lineKey(uomItem.value))
+	const anchor = row?.querySelector(".tk__uom")
+	if (!anchor) return
+	const rect = anchor.getBoundingClientRect()
+	const rtl = document.documentElement.dir === "rtl"
+	const height = uomChoices(uomItem.value).length * 48 + 2
+	const up = rect.bottom + height + 8 > window.innerHeight && rect.top > height
+	uomMenuStyle.value = {
+		[rtl ? "right" : "left"]: `${Math.max(8, rtl ? window.innerWidth - rect.right : rect.left)}px`,
+		...(up ? { bottom: `${window.innerHeight - rect.top + 4}px` } : { top: `${rect.bottom + 4}px` }),
+	}
+	await nextTick()
+	const current = uomMenu.value?.querySelector(".is-on") || uomMenu.value?.querySelector("button")
+	current?.focus()
+}
+
+function handleUomMenuKeydown(event) {
+	event.stopPropagation()
+	if (event.key === "Escape" || event.key === "Tab") {
+		event.preventDefault()
+		openUomDropdown.value = null
+	} else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+		event.preventDefault()
+		const buttons = [...uomMenu.value.querySelectorAll("button")]
+		const step = event.key === "ArrowDown" ? 1 : -1
+		const at = buttons.indexOf(document.activeElement)
+		buttons[(at + step + buttons.length) % buttons.length]?.focus()
+	}
 }
 
 /**
@@ -2097,24 +1050,28 @@ async function selectUom(item, newUom) {
  * @param {Object} item - Cart item to edit
  */
 function openEditDialog(item) {
-	const idx = sortedItems.value.findIndex(
-		(i) => i.item_code === item.item_code && i.uom === item.uom
-	)
-	if (idx !== -1) {
-		focusedCartItemIndex.value = idx
-	}
+	if (item.is_free_item) return
+	selectedKey.value = lineKey(item)
 	selectedItem.value = { ...item }
 	showEditDialog.value = true
 }
 
+function selectLine(index) {
+	const item = sortedItems.value[index]
+	if (item) selectedKey.value = lineKey(item)
+}
+
 /**
- * Handle clicking a cart item row: highlights the item and opens edit dialog (unless free).
+ * Click on a line: selects it and gives it the keyboard. A second (double) click,
+ * the bar below, or Alt+E opens the edit dialog. A phone has no highlight, so one tap edits.
  */
 function handleCartItemRowClick(item, index) {
 	focusedCartItemIndex.value = index
-	if (!item.is_free_item) {
-		openEditDialog(item)
-	}
+	if (isMobile.value) openEditDialog(item)
+}
+
+function handleRemoveFromDialog(item) {
+	emit("remove-item", item.item_code, item.uom)
 }
 
 /**
@@ -2145,57 +1102,19 @@ function selectDocType(type) {
 }
 
 /**
- * Handle clicks outside interactive elements.
- * - Closes customer search dropdown when clicking outside
- * - Closes UOM dropdown when clicking outside
- * - Closes cart sort dropdown when clicking outside
+ * Clicks outside: close the unit menu and stop driving the lines with the keyboard.
  *
  * @param {MouseEvent} event - Click event
  */
 function handleOutsideClick(event) {
 	const target = event.target
+	if (!(target instanceof Element)) return
 
-	// Close customer search if clicking outside
-	if (
-		customerSearchContainer.value &&
-		target instanceof Node &&
-		!customerSearchContainer.value.contains(target)
-	) {
-		customerSearch.value = ""
-
-		// Restore previous customer if set and no customer selected
-		if (previousCustomer.value && !props.customer) {
-			emit("select-customer", previousCustomer.value)
-			previousCustomer.value = null
-		}
+	if (openUomDropdown.value !== null && !target.closest(".pop--uom, .tk__uom")) {
+		openUomDropdown.value = null
 	}
-
-	// Close UOM dropdown if clicking outside
-	if (openUomDropdown.value !== null) {
-		// Check if click is outside all UOM dropdowns
-		const clickedInsideUomDropdown =
-			target instanceof Element && target.closest(".group\\/uom")
-		if (!clickedInsideUomDropdown) {
-			openUomDropdown.value = null
-		}
-	}
-
-	// Close cart sort dropdown if clicking outside
-	if (
-		showCartSortDropdown.value &&
-		cartSortContainer.value &&
-		target instanceof Node &&
-		!cartSortContainer.value.contains(target)
-	) {
-		showCartSortDropdown.value = false
-	}
-
-	// Close cart item focus if clicking outside the items list
-	if (focusedCartItemIndex.value !== -1) {
-		const clickedInsideCartItem = target instanceof Element && target.closest(".cart-item-row")
-		if (!clickedInsideCartItem) {
-			focusedCartItemIndex.value = -1
-		}
+	if (linesHaveKeys.value && !target.closest(".cart-item-row")) {
+		focusedCartItemIndex.value = -1
 	}
 }
 
@@ -2259,42 +1178,41 @@ function handleQuickActionKeyDown(event) {
 	}
 }
 
-function scrollFocusedCartItemIntoView() {
+function findLineElement(key) {
+	return cartContainer.value?.querySelector(`[data-line="${CSS.escape(key)}"]`)
+}
+
+function scrollSelectedLineIntoView() {
 	nextTick(() => {
-		const el = cartItemRefs.value[focusedCartItemIndex.value]
-		if (el) {
-			el.scrollIntoView({ block: "nearest", behavior: "smooth" })
-		}
+		if (selectedKey.value) findLineElement(selectedKey.value)?.scrollIntoView({ block: "nearest" })
 	})
 }
 
+/** Move the keyboard to the lines; the search field lets go, as with F3 on the items. */
+function focusCartLines() {
+	if (!props.items?.length) return
+	focusedCartItemIndex.value = Math.max(selectedLineIndex.value, 0)
+	if (document.activeElement?.id === "item-search") document.activeElement.blur()
+	scrollSelectedLineIntoView()
+}
+
+// Dialogs and full pages have their own keys
+const isLayerOpen = () => !!document.querySelector('.dlg-overlay, .pagex, [role="dialog"], [role="alertdialog"]')
+
 function handleGlobalShortcutKeyDown(event) {
+	if (event.defaultPrevented || isLayerOpen()) return
 	const activeEl = document.activeElement
 
 	// ── Focus-switching shortcuts must fire even when another input is active ──
-	// Handle Alt+C (focus customer search) and F6 before the isTyping guard so
+	// Handle Alt+C (customer) and F6 before the isTyping guard so
 	// they always work regardless of which element currently has focus.
-	if (event.altKey && event.key.toLowerCase() === "c") {
+	// event.code: the same key on an Arabic keyboard layout
+	const altKey = event.altKey
+		? /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : event.key.toLowerCase()
+		: ""
+	if (altKey === "c" || (!event.altKey && event.key === "F6")) {
 		event.preventDefault()
-		const input = document.getElementById("cart-customer-search")
-		if (input) {
-			input.focus()
-			input.select()
-		} else {
-			// Customer card is displayed — remove customer to reveal search field
-			removeCustomer()
-		}
-		return
-	}
-	if (!event.altKey && event.key === "F6") {
-		event.preventDefault()
-		const input = document.getElementById("cart-customer-search")
-		if (input) {
-			input.focus()
-			input.select()
-		} else {
-			removeCustomer()
-		}
+		openCustomerPicker()
 		return
 	}
 
@@ -2303,12 +1221,11 @@ function handleGlobalShortcutKeyDown(event) {
 		(activeEl.tagName === "TEXTAREA" ||
 			activeEl.isContentEditable ||
 			(activeEl.tagName === "INPUT" &&
-				activeEl.id !== "cart-customer-search" &&
 				activeEl.id !== "item-search"))
 
 	if (isTyping) return
 
-	const key = event.key.toLowerCase()
+	const key = altKey || event.key.toLowerCase()
 
 	// Reset focused cart item selection when moving focus to items panel or quick actions
 	if (event.altKey) {
@@ -2323,16 +1240,14 @@ function handleGlobalShortcutKeyDown(event) {
 
 	// 1. Global Actions (both empty and non-empty cart)
 	if (event.altKey) {
-		// NOTE: Alt+C and F6 are already handled above the isTyping guard
-		if (key === "c") {
-			return // Already handled
-		}
 		if (key === "g") {
 			event.preventDefault()
-			if (props.items && props.items.length > 0) {
-				focusedCartItemIndex.value = 0
-				scrollFocusedCartItemIntoView()
-			}
+			focusCartLines()
+			return
+		}
+		if (key === "e") {
+			event.preventDefault()
+			if (editableLine.value) openEditDialog(editableLine.value)
 			return
 		}
 		if (key === "enter") {
@@ -2361,17 +1276,6 @@ function handleGlobalShortcutKeyDown(event) {
 		}
 	} else {
 		// Function keys
-		if (event.key === "F6") {
-			return // Already handled above the isTyping guard
-		}
-		if (event.key === "F7") {
-			event.preventDefault()
-			if (props.items && props.items.length > 0) {
-				focusedCartItemIndex.value = 0
-				scrollFocusedCartItemIntoView()
-			}
-			return
-		}
 		if (event.key === "F8") {
 			event.preventDefault()
 			if (props.items && props.items.length > 0) {
@@ -2388,6 +1292,34 @@ function handleGlobalShortcutKeyDown(event) {
 		}
 	}
 
+	// Never act on a character that belongs to the search or to a scan
+	const search = activeEl?.id === "item-search" ? activeEl : null
+	const hasModifier = event.altKey || event.ctrlKey || event.metaKey
+	if (search?.value || hasModifier) return handleEmptyCartKeys(event)
+
+	handleLineKeys(event, activeEl, search)
+	// A key used here must not also change the item last clicked in the items panel
+	if (event.defaultPrevented) return event.stopImmediatePropagation()
+
+	handleEmptyCartKeys(event)
+}
+
+function handleLineKeys(event, activeEl, search) {
+	// + − Delete on the selected line, straight from the empty search or a button of the cart
+	if (
+		focusedCartItemIndex.value === -1 &&
+		editableLine.value &&
+		(search || activeEl?.closest?.(".tk")) &&
+		["+", "-", "Delete"].includes(event.key)
+	) {
+		event.preventDefault()
+		const line = editableLine.value
+		if (event.key === "+") incrementQuantity(line)
+		else if (event.key === "-") decrementQuantity(line)
+		else emit("remove-item", line.item_code, line.uom)
+		return
+	}
+
 	// 2. Active highlighted Cart Item Controls
 	if (focusedCartItemIndex.value !== -1 && props.items && props.items.length > 0) {
 		const focusedItem = sortedItems.value[focusedCartItemIndex.value]
@@ -2396,7 +1328,7 @@ function handleGlobalShortcutKeyDown(event) {
 				event.preventDefault()
 				if (focusedCartItemIndex.value > 0) {
 					focusedCartItemIndex.value--
-					scrollFocusedCartItemIntoView()
+					scrollSelectedLineIntoView()
 				}
 				return
 			}
@@ -2404,7 +1336,7 @@ function handleGlobalShortcutKeyDown(event) {
 				event.preventDefault()
 				if (focusedCartItemIndex.value < sortedItems.value.length - 1) {
 					focusedCartItemIndex.value++
-					scrollFocusedCartItemIntoView()
+					scrollSelectedLineIntoView()
 				}
 				return
 			}
@@ -2435,13 +1367,11 @@ function handleGlobalShortcutKeyDown(event) {
 				event.preventDefault()
 				if (!focusedItem.is_free_item) {
 					emit("remove-item", focusedItem.item_code, focusedItem.uom)
-					// Adjust focus index if removed last item
-					if (focusedCartItemIndex.value >= sortedItems.value.length - 1) {
-						focusedCartItemIndex.value = Math.max(-1, sortedItems.value.length - 2)
-					}
 				}
 				return
 			}
+			// A focused button keeps its own Enter and Space
+			if ((event.key === "Enter" || event.key === " ") && activeEl?.tagName === "BUTTON") return
 			if (event.key === "Enter") {
 				if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
 				event.preventDefault()
@@ -2460,15 +1390,23 @@ function handleGlobalShortcutKeyDown(event) {
 			if (event.key === "Escape") {
 				event.preventDefault()
 				focusedCartItemIndex.value = -1
+				document.getElementById("item-search")?.focus({ preventScroll: true })
 				return
+			}
+			// Anything else typed or scanned belongs to the search
+			if (event.key.length === 1) {
+				focusedCartItemIndex.value = -1
+				document.getElementById("item-search")?.focus({ preventScroll: true })
 			}
 		}
 	}
+}
 
+function handleEmptyCartKeys(event) {
 	// 3. Only trigger when cart is empty
 	if (props.items && props.items.length === 0) {
 		if (event.altKey) {
-			const key = event.key.toLowerCase()
+			const key = /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : event.key.toLowerCase()
 			if (key === "q") {
 				event.preventDefault()
 				const buttons = getQuickActionButtons()
@@ -2522,18 +1460,8 @@ onMounted(() => {
  */
 onBeforeUnmount(() => {
 	if (typeof document === "undefined") return
+	clearTimeout(touchTimer)
 	document.removeEventListener("mousedown", handleOutsideClick)
 	window.removeEventListener("keydown", handleGlobalShortcutKeyDown)
 })
 </script>
-
-<style scoped>
-/* Hide scrollbars on all scroll containers — keeps scrolling functional */
-.overflow-y-auto {
-	scrollbar-width: none;       /* Firefox */
-	-ms-overflow-style: none;    /* IE/Edge legacy */
-}
-.overflow-y-auto::-webkit-scrollbar {
-	display: none;               /* Chrome / Safari / WebKit */
-}
-</style>

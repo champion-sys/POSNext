@@ -1,179 +1,123 @@
 <template>
-	<!-- Main Dialog -->
-	<Dialog
-		v-model="show"
-		:options="{ title: __('Draft Invoices'), size: 'lg' }"
-	>
-		<template #body-content>
-			<div class="flex flex-col gap-3">
-				<!-- Empty State -->
-				<div v-if="drafts.length === 0" class="text-center py-8">
-					<div class="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-3">
-						<svg class="h-8 w-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-						</svg>
+	<div v-if="show" ref="page" class="pagex" role="dialog" aria-modal="true" :aria-label="__('Draft Invoices')" tabindex="-1">
+		<div class="held">
+			<section class="panel held-list">
+				<div class="panel__head">
+					<div class="held-head">
+						<button type="button" class="btn btn--ghost btn--icon" :aria-label="__('Back')" :title="`${__('Back')} (Esc)`" @click="show = false"><WaIcon name="back" /></button>
+						<div>
+							<h2 class="panel__title held-title">{{ __("Drafts") }}</h2>
+							<span class="panel__note">{{ drafts.length ? __("Saved: {0}", [drafts.length]) : __("No draft invoices") }}</span>
+						</div>
 					</div>
-					<p class="text-sm font-medium text-gray-900">{{ __('No draft invoices') }}</p>
-					<p class="text-xs text-gray-500 mt-1">{{ __('Save invoices as drafts to continue later') }}</p>
+					<button v-if="drafts.length > 0" type="button" class="btn btn--danger" @click="showClearAllDialog = true">{{ __("Clear All") }}</button>
 				</div>
 
-				<!-- Drafts List -->
-				<div v-else class="flex flex-col gap-2 max-h-96 overflow-y-auto">
+				<div v-if="drafts.length > 0" class="held-search">
+					<label class="field">
+						<WaIcon name="search" />
+						<input ref="searchInput" v-model="query" type="search" autocomplete="off" :placeholder="__('Search by customer, item or draft number')" :aria-label="__('Search drafts')" />
+						<button v-if="query" type="button" class="sel__x" :aria-label="__('Clear search')" @click="query = ''"><WaIcon name="x" /></button>
+					</label>
+				</div>
+
+				<div class="held-rows">
+					<div v-if="drafts.length === 0" class="held-empty">
+						<WaIcon name="pause" size="lg" />
+						<b>{{ __("No draft invoices") }}</b>
+						<p>{{ __("Save invoices as drafts to continue later") }}</p>
+					</div>
+					<div v-else-if="visibleDrafts.length === 0" class="held-empty">
+						<WaIcon name="search" size="lg" />
+						<p>{{ __('No results for "{0}"', [query]) }}</p>
+					</div>
 					<div
-						v-for="draft in drafts"
+						v-for="(draft, index) in visibleDrafts"
 						:key="draft.draft_id"
-						class="bg-white border border-gray-200 rounded-lg p-3 hover:border-blue-400 transition-all cursor-pointer"
+						class="held-row"
+						:class="{ 'is-on': index === selected }"
+						:title="draft.draft_id"
 						@click="$emit('load-draft', draft)"
+						@pointermove="selected = index"
 					>
-						<div class="flex items-start justify-between mb-2">
-							<div class="flex-1">
-								<h4 class="text-sm font-semibold text-gray-900">
-									{{ draft.draft_id }}
-								</h4>
-								<p v-if="draft.customer" class="text-xs text-gray-500 mt-0.5">
-									{{ __('Customer: {0}', [(draft.customer?.customer_name || draft.customer?.name || draft.customer)]) }}
-								</p>
-								<p class="text-xs text-gray-400 mt-0.5">
-									{{ formatDateTime(draft.created_at) }}
-								</p>
-							</div>
-							<div class="flex items-center gap-1">
-								<button
-									v-if="props.allowPrintDraftInvoices"
-									@click.stop="handlePrintDraft(draft)"
-									class="text-gray-400 hover:text-blue-600 transition-colors p-1"
-									:title="__('Print draft')"
-								>
-									<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
-									</svg>
-								</button>
-								<button
-									@click.stop="handleDeleteDraft(draft.draft_id)"
-									class="text-gray-400 hover:text-red-600 transition-colors p-1"
-									:title="__('Delete draft')"
-								>
-									<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-									</svg>
-								</button>
-							</div>
+						<div class="held-row__id">
+							<b class="num"><bdi>{{ formatTime(draft.created_at) }}</bdi></b>
+							<small><bdi>{{ formatDay(draft.created_at) }}</bdi></small>
 						</div>
-
-						<!-- Items Preview -->
-						<div class="flex items-center justify-between text-xs">
-							<span class="text-gray-600">
-								{{ __('{0} item(s)', [draft.items?.length || 0]) }}
-							</span>
-							<span class="font-bold text-blue-600">
-								{{ formatCurrency(calculateTotal(draft.items)) }}
-							</span>
+						<div class="held-row__who">
+							<b :class="{ 'held-muted': !customerOf(draft) }"><bdi>{{ customerOf(draft) || __("No customer") }}</bdi></b>
+							<small>{{ itemsPreview(draft) }}</small>
 						</div>
-
-						<!-- Items List (condensed) -->
-						<div v-if="draft.items && draft.items.length > 0" class="mt-2 pt-2 border-t border-gray-100">
-							<div class="flex flex-wrap gap-1">
-								<span
-									v-for="(item, idx) in draft.items.slice(0, 3)"
-									:key="idx"
-									class="text-[10px] bg-gray-100 text-gray-700 px-1.5 py-0.5 rounded"
-								>
-									{{ item.item_name }} ({{ item.quantity || item.qty }})
-								</span>
-								<span
-									v-if="draft.items.length > 3"
-									class="text-[10px] text-gray-500 px-1.5 py-0.5"
-								>
-									{{ __('+{0} more', [draft.items.length - 3]) }}
-								</span>
-							</div>
+						<div class="held-row__lines">{{ __("Items: {0}", [draft.items?.length || 0]) }}</div>
+						<div class="held-row__total"><b class="num">{{ formatAmount(calculateTotal(draft.items)) }} <small class="held-cur">{{ currencySymbol }}</small></b></div>
+						<div class="held-row__acts">
+							<button type="button" class="btn btn--pri" @click.stop="$emit('load-draft', draft)">{{ __("Continue") }}</button>
+							<button
+								v-if="allowPrintDraftInvoices"
+								type="button"
+								class="btn btn--ghost btn--icon"
+								:aria-label="__('Print draft')"
+								:title="__('Print draft')"
+								@click.stop="handlePrintDraft(draft)"
+							><WaIcon name="print" /></button>
+							<button
+								type="button"
+								class="btn btn--ghost btn--icon"
+								:aria-label="__('Delete draft')"
+								:title="__('Delete draft')"
+								@click.stop="handleDeleteDraft(draft.draft_id)"
+							><WaIcon name="trash" /></button>
 						</div>
 					</div>
 				</div>
-			</div>
-		</template>
-		<template #actions>
-			<div class="flex justify-between items-center w-full">
-				<Button
-					v-if="drafts.length > 0"
-					variant="subtle"
-					theme="red"
-					@click="showClearAllDialog = true"
-				>
-					{{ __('Clear All') }}
-				</Button>
-				<Button variant="subtle" @click="show = false">
-					{{ __('Close') }}
-				</Button>
-			</div>
-		</template>
-	</Dialog>
 
-	<!-- Delete Single Draft Confirmation -->
-	<Dialog
-		v-model="showDeleteDialog"
-		:options="{ title: __('Delete Draft?'), size: 'xs' }"
-	>
-		<template #body-content>
-			<div class="py-3">
-				<p class="text-sm text-gray-600">
-					{{ __('Permanently delete this draft invoice?') }}
-				</p>
-			</div>
-		</template>
-		<template #actions>
-			<div class="flex gap-2 w-full">
-				<Button class="flex-1" variant="subtle" @click="showDeleteDialog = false">
-					{{ __('Cancel') }}
-				</Button>
-				<Button class="flex-1" variant="solid" theme="red" @click="confirmDeleteDraft">
-					{{ __('Delete') }}
-				</Button>
-			</div>
-		</template>
-	</Dialog>
+				<div v-if="visibleDrafts.length > 0" class="held-foot">
+					<span><kbd class="kbd">↑↓</kbd>{{ __("Navigate list") }}</span>
+					<span><kbd class="kbd">Enter</kbd>{{ __("Continue") }}</span>
+					<span><kbd class="kbd">Delete</kbd>{{ __("Delete") }}</span>
+					<span><kbd class="kbd">Esc</kbd>{{ __("Back") }}</span>
+				</div>
+			</section>
+		</div>
+	</div>
 
-	<!-- Clear All Drafts Confirmation -->
-	<Dialog
-		v-model="showClearAllDialog"
-		:options="{ title: __('Clear All Drafts?'), size: 'xs' }"
-	>
-		<template #body-content>
-			<div class="py-3">
-				<p class="text-sm text-gray-600">
-					{{ __('Permanently delete all {0} draft invoices?', [drafts.length]) }}
-				</p>
-			</div>
+	<WaDialog v-model="showDeleteDialog" :title="__('Delete Draft?')" class="held-dlg">
+		<div class="held-dlg__body"><p>{{ __("Permanently delete this draft invoice?") }}</p></div>
+		<template #foot>
+			<button type="button" class="btn" data-autofocus @click="showDeleteDialog = false">{{ __("Cancel") }}</button>
+			<button type="button" class="btn btn--danger" @click="confirmDeleteDraft">{{ __("Delete") }}</button>
 		</template>
-		<template #actions>
-			<div class="flex gap-2 w-full">
-				<Button class="flex-1" variant="subtle" @click="showClearAllDialog = false">
-					{{ __('Cancel') }}
-				</Button>
-				<Button class="flex-1" variant="solid" theme="red" @click="confirmClearAll">
-					{{ __('Clear All') }}
-				</Button>
-			</div>
+	</WaDialog>
+
+	<WaDialog v-model="showClearAllDialog" :title="__('Clear All Drafts?')" class="held-dlg">
+		<div class="held-dlg__body"><p>{{ __("Permanently delete all {0} draft invoices?", [drafts.length]) }}</p></div>
+		<template #foot>
+			<button type="button" class="btn" data-autofocus @click="showClearAllDialog = false">{{ __("Cancel") }}</button>
+			<button type="button" class="btn btn--danger" @click="confirmClearAll">{{ __("Clear All") }}</button>
 		</template>
-	</Dialog>
+	</WaDialog>
 </template>
 
 <script setup>
 import {
 	DEFAULT_CURRENCY,
 	DEFAULT_LOCALE,
-	formatCurrency as formatCurrencyUtil,
+	formatCurrencyNumber,
+	getCurrencySymbol,
 	roundCurrency,
 } from "@/utils/currency"
 import { clearAllDrafts, deleteDraft, getAllDrafts } from "@/utils/draftManager"
 import { printInvoiceCustom } from "@/utils/printInvoice"
 import { useToast } from "@/composables/useToast"
 import { usePOSShiftStore } from "@/stores/posShift"
-import { Button, Dialog } from "frappe-ui"
-import { onMounted, ref, watch } from "vue"
+import { useDisplay } from "@/composables/useDisplay"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 
 const { showSuccess, showError } = useToast()
 const shiftStore = usePOSShiftStore()
+const { isMobile, isTouch } = useDisplay()
 
 const props = defineProps({
 	modelValue: Boolean,
@@ -200,7 +144,7 @@ watch(
 	(val) => {
 		show.value = val
 		if (val) {
-			loadDrafts()
+			loadDrafts().then(focusSearch)
 		}
 	},
 )
@@ -287,28 +231,107 @@ async function confirmClearAll() {
 	}
 }
 
-function formatDateTime(dateStr) {
+function formatDateTime(dateStr, options) {
 	const date = new Date(dateStr)
-	return date.toLocaleString(DEFAULT_LOCALE, {
-		month: "short",
-		day: "numeric",
-		hour: "2-digit",
-		minute: "2-digit",
-	})
+	return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(DEFAULT_LOCALE, options)
 }
+const formatTime = (value) => formatDateTime(value, { hour: "2-digit", minute: "2-digit" })
+const formatDay = (value) => formatDateTime(value, { month: "short", day: "numeric" })
 
-function formatCurrency(amount) {
-	return formatCurrencyUtil(Number.parseFloat(amount || 0), props.currency)
+function formatAmount(amount) {
+	return formatCurrencyNumber(Number.parseFloat(amount || 0))
 }
 
 function calculateTotal(items) {
 	if (!items || items.length === 0) return 0
 	return roundCurrency(
 		items.reduce((sum, item) => {
+			// Same total as the cart: after discount, with tax
+			if (item.amount != null) return sum + Number(item.amount) + Number(item.tax_amount || 0)
 			const qty = item.quantity || item.qty || 1
 			const rate = item.rate || 0
 			return sum + roundCurrency(qty * roundCurrency(rate))
 		}, 0),
 	)
+}
+
+// ── Page: search, selection and keys ──
+const page = ref(null)
+const searchInput = ref(null)
+const query = ref("")
+const selected = ref(0)
+const currencySymbol = computed(() => getCurrencySymbol(props.currency))
+
+const customerOf = (draft) =>
+	draft.customer?.customer_name || draft.customer?.name || draft.customer || ""
+
+const itemsPreview = (draft) => {
+	const items = draft.items || []
+	const names = items.slice(0, 3).map((item) => `${item.item_name} (${item.quantity || item.qty})`)
+	if (items.length > 3) names.push(__("+{0} more", [items.length - 3]))
+	return names.join(" · ")
+}
+
+const visibleDrafts = computed(() => {
+	const text = query.value.trim().toLowerCase()
+	if (!text) return drafts.value
+	return drafts.value.filter((draft) =>
+		[draft.draft_id, customerOf(draft), draft.customer?.mobile_no, ...(draft.items || []).map((item) => item.item_name)]
+			.some((value) => String(value || "").toLowerCase().includes(text)),
+	)
+})
+watch(visibleDrafts, (list) => {
+	selected.value = Math.min(selected.value, Math.max(list.length - 1, 0))
+})
+
+let opener = null
+watch(
+	show,
+	async (isOpen) => {
+		window.removeEventListener("keydown", handleKeys)
+		if (!isOpen) {
+			if (opener?.isConnected) opener.focus({ preventScroll: true })
+			opener = null
+			return
+		}
+		opener = document.activeElement
+		query.value = ""
+		selected.value = 0
+		window.addEventListener("keydown", handleKeys)
+		await nextTick()
+		page.value?.focus({ preventScroll: true })
+	},
+	{ immediate: true },
+)
+// The list arrives after the page opens. On touch the keyboard would cover it.
+async function focusSearch() {
+	await nextTick()
+	if (!isMobile.value && !isTouch.value) searchInput.value?.focus({ preventScroll: true })
+}
+
+onBeforeUnmount(() => window.removeEventListener("keydown", handleKeys))
+
+function handleKeys(event) {
+	if (event.defaultPrevented || document.querySelector(".dlg-overlay")) return
+	if (event.key === "Escape") {
+		event.preventDefault()
+		if (query.value) query.value = ""
+		else show.value = false
+		return
+	}
+	const draft = visibleDrafts.value[selected.value]
+	if (!draft || event.altKey || event.ctrlKey || event.metaKey) return
+	if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+		event.preventDefault()
+		const step = event.key === "ArrowDown" ? 1 : -1
+		selected.value = Math.max(0, Math.min(visibleDrafts.value.length - 1, selected.value + step))
+		nextTick(() => page.value?.querySelector(".held-row.is-on")?.scrollIntoView({ block: "nearest" }))
+	} else if (event.key === "Enter" && event.target.tagName !== "BUTTON") {
+		event.preventDefault()
+		emit("load-draft", draft)
+	} else if (event.key === "Delete" && !query.value) {
+		event.preventDefault()
+		handleDeleteDraft(draft.draft_id)
+	}
 }
 </script>

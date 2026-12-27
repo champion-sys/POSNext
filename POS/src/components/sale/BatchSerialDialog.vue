@@ -1,205 +1,108 @@
 <template>
-	<Dialog
-		v-model="show"
-		:options="{ title: item?.has_batch_no ? __('Select Batch Numbers') : __('Select Serial Numbers'), size: 'lg' }"
-	>
-		<template #body-content>
-			<div class="flex flex-col gap-4">
-				<!-- Item Info -->
-				<div v-if="item" class="bg-blue-50 rounded-lg p-3">
-					<div class="flex items-center gap-3">
-						<div class="w-12 h-12 bg-gray-100 rounded-md flex-shrink-0 flex items-center justify-center overflow-hidden">
-							<img
-								v-if="item.image"
-								:src="item.image"
-								:alt="item.item_name"
-								loading="lazy"
-								class="w-full h-full object-cover"
-							/>
-							<svg v-else class="h-6 w-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
-							</svg>
-						</div>
-						<div class="flex-1">
-							<h3 class="text-sm font-semibold text-gray-900">{{ item.item_name }}</h3>
-							<p class="text-xs text-gray-600">{{ item.item_code }}</p>
-						</div>
-					</div>
-				</div>
+	<WaDialog v-model="show" raw class="pick" :aria-label="dialogTitle">
+			<header class="ln2-head">
+				<span class="ln2-pic">
+					<img v-if="item?.image" :src="item.image" alt="" />
+					<WaIcon v-else name="image" size="lg" />
+				</span>
+				<span class="ln2-t">
+					<h2 class="dlg__title">{{ item?.item_name }}</h2>
+					<span>{{ dialogTitle }}</span>
+				</span>
+				<button type="button" class="btn btn--ghost btn--icon" :aria-label="__('Close')" @click="show = false">
+					<WaIcon name="x" />
+				</button>
+			</header>
 
-				<!-- Batch Selection -->
-				<div v-if="item?.has_batch_no">
-					<label class="block text-sm font-medium text-gray-700 mb-2">
-						{{ __('Select Batch Number') }}
-					</label>
-					<div class="flex flex-col gap-2 max-h-80 overflow-y-auto">
-						<div
+			<div class="dlg__body">
+				<!-- Batches: one tap chooses and adds -->
+				<template v-if="item?.has_batch_no">
+					<div v-if="batchesResource.loading" class="pick__none" role="status">
+						<WaIcon name="sync" size="lg" class="is-spin" /><span>{{ __('Loading batches...') }}</span>
+					</div>
+					<div v-else-if="availableBatches.length === 0" class="pick__none">
+						<WaIcon name="warn" size="lg" /><b>{{ __('No batches in stock') }}</b>
+					</div>
+					<div v-else class="pick__rows">
+						<button
 							v-for="batch in availableBatches"
 							:key="batch.batch_no"
+							type="button"
+							class="pick__row"
+							:class="{ 'is-on': selectedBatch?.batch_no === batch.batch_no }"
+							:aria-pressed="selectedBatch?.batch_no === batch.batch_no"
 							@click="selectBatch(batch)"
-							:class="[
-								'border rounded-lg p-3 cursor-pointer transition-all',
-								selectedBatch?.batch_no === batch.batch_no
-									? 'border-blue-500 bg-blue-50'
-									: 'border-gray-200 hover:border-blue-300'
-							]"
 						>
-							<div class="flex items-start justify-between">
-								<div class="flex-1">
-									<h4 class="text-sm font-semibold text-gray-900">{{ batch.batch_no }}</h4>
-									<div class="flex items-center gap-3 mt-1">
-										<span class="text-xs text-gray-600">
-											{{ __('Qty: {0}', [batch.qty]) }}
-										</span>
-										<span v-if="batch.expiry_date" class="text-xs text-gray-600">
-											{{ __('Exp: {0}', [formatDate(batch.expiry_date)]) }}
-										</span>
-									</div>
-								</div>
-								<div v-if="selectedBatch?.batch_no === batch.batch_no" class="flex-shrink-0">
-									<svg class="w-5 h-5 text-blue-600" fill="currentColor" viewBox="0 0 20 20">
-										<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-									</svg>
-								</div>
-							</div>
-						</div>
-					</div>
-				</div>
-
-				<!-- Serial Number Selection -->
-				<div v-if="item?.has_serial_no">
-					<!-- Header with count and actions -->
-					<div class="flex items-center justify-between mb-2">
-						<label class="block text-sm font-medium text-gray-700">
-							{{ __('Select Serial Numbers') }}
-							<span v-if="totalSelectedSerials > 0" class="ms-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-								{{ __("{0} selected", [totalSelectedSerials]) }}
+							<span class="pick__t">
+								<b class="num">{{ batch.batch_no }}</b>
+								<small v-if="batch.expiry_date">{{ __('Exp: {0}', [formatDate(batch.expiry_date)]) }}</small>
 							</span>
-						</label>
-						<div class="flex gap-2">
-							<button
-								v-if="selectedSerials.length > 0"
-								type="button"
-								@click="clearAllSerials"
-								class="text-xs text-gray-600 hover:text-gray-800 font-medium"
-							>
-								{{ __('Clear All') }}
-							</button>
+							<span class="pick__e"><small>{{ __('Qty: {0}', [batch.qty]) }}</small></span>
+						</button>
+					</div>
+				</template>
+
+				<!-- Serial numbers: as many as sold -->
+				<template v-if="item?.has_serial_no">
+					<label class="field">
+						<WaIcon name="search" />
+						<input v-model="serialSearchQuery" type="text" autocomplete="off" :placeholder="__('Search serial numbers...')" />
+					</label>
+					<div class="pick__l">
+						<span>{{ __('{0} selected', [totalSelectedSerials]) }}</span>
+						<span>
+							<button v-if="selectedSerials.length > 0" type="button" class="pick__link" @click="clearAllSerials">{{ __('Clear All') }}</button>
 							<button
 								v-if="filteredSerials.length > 0 && selectedSerials.length < filteredSerials.length"
 								type="button"
+								class="pick__link"
 								@click="selectAllSerials"
-								class="text-xs text-blue-600 hover:text-blue-800 font-medium"
-							>
-								{{ __('Select All') }}
-							</button>
-						</div>
+							>{{ __('Select All') }}</button>
+						</span>
 					</div>
-
-					<!-- Search Input -->
-					<div class="relative mb-3">
-						<input
-							v-model="serialSearchQuery"
-							type="text"
-							:placeholder="__('Search serial numbers...')"
-							class="w-full px-3 py-2 ps-9 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-						/>
-						<svg class="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-						</svg>
+					<div v-if="isLoadingSerials" class="pick__none" role="status">
+						<WaIcon name="sync" size="lg" class="is-spin" /><span>{{ __('Loading serial numbers...') }}</span>
 					</div>
-
-					<!-- Loading State -->
-					<div v-if="isLoadingSerials" class="flex items-center justify-center py-8">
-						<svg class="animate-spin h-6 w-6 text-blue-600" fill="none" viewBox="0 0 24 24">
-							<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-							<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-						</svg>
-						<span class="ms-2 text-sm text-gray-600">{{ __('Loading serial numbers...') }}</span>
+					<div v-else-if="availableSerials.length === 0" class="pick__none">
+						<WaIcon name="warn" size="lg" /><b>{{ __('No serial numbers available') }}</b>
 					</div>
-
-					<!-- Empty State -->
-					<div v-else-if="availableSerials.length === 0" class="text-center py-8">
-						<svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
-						</svg>
-						<p class="mt-2 text-sm text-gray-600">{{ __('No serial numbers available') }}</p>
+					<div v-else-if="filteredSerials.length === 0" class="pick__none">
+						<WaIcon name="search" size="lg" /><b>{{ __('No serial numbers match your search') }}</b>
 					</div>
-
-					<!-- No Results State -->
-					<div v-else-if="filteredSerials.length === 0" class="text-center py-8">
-						<svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-						</svg>
-						<p class="mt-2 text-sm text-gray-600">{{ __('No serial numbers match your search') }}</p>
-					</div>
-
-					<!-- Serial Numbers List -->
-					<div v-else class="flex flex-col gap-2 max-h-80 overflow-y-auto">
-						<div
+					<div v-else class="pick__rows">
+						<button
 							v-for="serial in filteredSerials"
 							:key="serial.serial_no"
+							type="button"
+							class="pick__row"
+							:class="{ 'is-on': isSerialSelected(serial.serial_no) }"
+							:aria-pressed="isSerialSelected(serial.serial_no)"
 							@click="toggleSerial(serial)"
-							:class="[
-								'border rounded-lg p-3 cursor-pointer transition-all',
-								isSerialSelected(serial.serial_no)
-									? 'border-blue-500 bg-blue-50'
-									: 'border-gray-200 hover:border-blue-300'
-							]"
 						>
-							<div class="flex items-center gap-3">
-								<!-- Selection order badge (start) -->
-								<span
-									v-if="isSerialSelected(serial.serial_no)"
-									class="flex-shrink-0 inline-flex items-center justify-center w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-medium"
-								>
-									{{ getSelectionOrder(serial.serial_no) }}
-								</span>
-								<!-- Serial info (center) -->
-								<div class="flex-1 min-w-0 text-start">
-									<h4 class="text-sm font-semibold text-gray-900">{{ serial.serial_no }}</h4>
-									<p v-if="serial.warehouse" class="text-xs text-gray-600">
-										{{ serial.warehouse }}
-									</p>
-								</div>
-								<!-- Checkbox indicator (end) -->
-								<div :class="[
-									'flex-shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-all ms-auto',
-									isSerialSelected(serial.serial_no)
-										? 'bg-blue-600 border-blue-600'
-										: 'border-gray-300 bg-white'
-								]">
-									<svg v-if="isSerialSelected(serial.serial_no)" class="w-3 h-3 text-white" fill="currentColor" viewBox="0 0 20 20">
-										<path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/>
-									</svg>
-								</div>
-							</div>
-						</div>
+							<span class="pick__box num">{{ isSerialSelected(serial.serial_no) ? getSelectionOrder(serial.serial_no) : '' }}</span>
+							<span class="pick__t">
+								<b class="num">{{ serial.serial_no }}</b>
+								<small v-if="serial.warehouse">{{ serial.warehouse }}</small>
+							</span>
+						</button>
 					</div>
+				</template>
+			</div>
 
-				</div>
-			</div>
-		</template>
-		<template #actions>
-			<div class="flex gap-2">
-				<Button variant="subtle" @click="show = false">
-					{{ __('Cancel') }}
-				</Button>
-				<Button
-					variant="solid"
-					@click="handleConfirm"
-					:disabled="!isValid"
-				>
-					{{ __('Confirm') }}
-				</Button>
-			</div>
-		</template>
-	</Dialog>
+			<footer class="dlg__foot">
+				<button type="button" class="btn" @click="show = false">{{ __('Cancel') }}</button>
+				<button v-if="item?.has_serial_no" type="button" class="btn btn--pri" :disabled="!isValid" @click="handleConfirm">
+					{{ __('Add') }}<span v-if="totalSelectedSerials" class="num">{{ totalSelectedSerials }}</span>
+				</button>
+			</footer>
+	</WaDialog>
 </template>
 
 <script setup>
-import { Button, Dialog, createResource } from "frappe-ui"
+import { createResource } from "frappe-ui"
 import { computed, ref, watch } from "vue"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
 import { useSerialNumberStore } from "@/stores/serialNumber"
 import { usePOSCartStore } from "@/stores/posCart"
 import { getCachedBatchData, getCachedSerialData } from "@/utils/offline/items"
@@ -225,6 +128,9 @@ const serialStore = useSerialNumberStore()
 const cartStore = usePOSCartStore()
 
 const show = ref(props.modelValue)
+const dialogTitle = computed(() =>
+	props.item?.has_batch_no ? __("Choose the batch to add it") : __("Select Serial Numbers"),
+)
 const warehouseBatches = ref([]) // Raw batches from warehouse
 const availableSerials = ref([])
 const selectedBatch = ref(null)
@@ -356,6 +262,8 @@ async function loadBatchesOrSerials() {
 
 function selectBatch(batch) {
 	selectedBatch.value = batch
+	// Nothing else to choose: add at once
+	if (!props.item?.has_serial_no) handleConfirm()
 }
 
 function toggleSerial(serial) {

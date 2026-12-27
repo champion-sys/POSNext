@@ -1,222 +1,21 @@
 <template>
-	<div
-		class="flex flex-row bg-gray-50 overflow-hidden"
-		style="height: 100vh; max-height: 100vh"
-	>
-		<!-- Loading State -->
-		<LoadingSpinner v-if="uiStore.isLoading" />
+	<div class="pos-root">
+		<LoadingSpinner v-if="uiStore.isLoading" fullscreen />
 
-		<!-- Main App -->
 		<template v-else>
-			<!-- Icon-Only Management Slider - Always Visible on Desktop (full height) -->
-			<ManagementSlider
-				v-if="shiftStore.hasOpenShift"
-				:show-settings="canAccessPOSSettings"
-				:user-name="userName"
-				:profile-name="shiftStore.profileName"
-				:user-image="userImage"
-				@menu-clicked="handleManagementMenuClick"
-				@logout="uiStore.showLogoutDialog = true"
-			>
-				<template #menu-items>
-					<button
-						v-if="shiftStore.hasOpenShift"
-						@click="uiStore.showOpenShiftDialog = true"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-50 flex items-center gap-3 transition-colors"
-					>
-						<svg
-							class="w-5 h-5 text-blue-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-							/>
-						</svg>
-						<span>{{ __("View Shift") }}</span>
-					</button>
-					<button
-						v-if="canAccessShiftActions"
-						@click="openDraftDialog"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-purple-50 flex items-center gap-3 transition-colors relative"
-					>
-						<svg
-							class="w-5 h-5 text-purple-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-							/>
-						</svg>
-						<span>{{ __("Draft Invoices") }}</span>
-						<span
-							v-if="draftsStore.draftsCount > 0"
-							class="ms-auto text-[10px] font-bold bg-purple-600 text-white px-1.5 py-0.5 rounded-none border border-purple-700"
-						>
-							{{ draftsStore.draftsCount }}
-						</span>
-					</button>
-					<button
-						v-if="canAccessShiftActions"
-						@click="openDraftDialog"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-indigo-50 flex items-center gap-3 transition-colors"
-					>
-						<svg
-							class="w-5 h-5 text-indigo-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
-							/>
-						</svg>
-						<span>{{ __("Invoice History") }}</span>
-					</button>
-					<button
-						v-if="offlineStore.pendingInvoicesCount > 0"
-						@click="
-							uiStore.showOfflineInvoicesDialog = true;
-							offlineStore.loadPendingInvoices();
-						"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-orange-50 flex items-center gap-3 transition-colors relative"
-					>
-						<svg
-							class="w-5 h-5 text-orange-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-							/>
-						</svg>
-						<span>{{ __("Offline Invoices") }}</span>
-						<span
-							class="ms-auto text-[10px] font-bold bg-orange-600 text-white px-1.5 py-0.5 rounded-none border border-orange-700"
-						>
-							{{ offlineStore.pendingInvoicesCount }}
-						</span>
-					</button>
-					<button
-						v-if="canAccessShiftActions && posSettingsStore.allowReturn"
-						@click="openReturnDialog"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-red-50 flex items-center gap-3 transition-colors"
-					>
-						<svg
-							class="w-5 h-5 text-red-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"
-							/>
-						</svg>
-						<span>{{ __("Return Invoice") }}</span>
-					</button>
-					<button
-						v-if="canAccessShiftActions && canSwitchToDesk"
-						@click="switchToDesk"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-emerald-50 flex items-center gap-3 transition-colors"
-					>
-						<svg
-							class="w-5 h-5 text-emerald-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="1.5x`"
-								d="M3 7h18M3 12h18M3 17h18"
-							/>
-						</svg>
-						<span>{{ __("Switch To Desk") }}</span>
-					</button>
-					<button
-						@click="uiStore.showChangePasswordDialog = true"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-3 transition-colors"
-					>
-						<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon icon-tabler icons-tabler-outline icon-tabler-circle-asterisk"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M12 8.5v7" /><path d="M9 10l6 4" /><path d="M9 14l6 -4" /><path d="M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0" /></svg>
-						<span>{{ __("Change Password") }}</span>
-					</button>
-					<hr class="my-1 border-gray-100"> 
-					<button
-						@click="lockSession()"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-amber-50 flex items-center gap-3 transition-colors"
-					>
-						<svg
-							class="w-5 h-5 text-amber-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-							/>
-						</svg>
-						<span>{{ __("Lock Screen") }}</span>
-					</button>
-				</template>
-				<template #additional-actions>
-					<button
-						v-if="canAccessShiftActions && canCloseShift"
-						@click="handleCloseShift()"
-						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-orange-50 flex items-center gap-3 transition-colors"
-					>
-						<svg
-							class="w-5 h-5 text-orange-600"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="2"
-								d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-							/>
-						</svg>
-						<span>{{ __("Close Shift") }}</span>
-					</button>
-				</template>
-			</ManagementSlider>
-
-			<!-- Right Column: Header + Main Content Area -->
-			<div class="flex-1 flex flex-col min-w-0 overflow-hidden">
-				<!-- Header -->
+			<div class="app">
 				<POSHeader
 					:current-time="shiftStore.currentTime"
 					:shift-duration="shiftStore.shiftDuration"
 					:has-open-shift="shiftStore.hasOpenShift"
 					:profile-name="shiftStore.profileName"
+					:user-name="userName"
+					:user-image="userImage"
+					:screen="currentScreen"
+					:menu-open="showMenu"
 					:is-offline="offlineStore.isOffline"
 					:is-syncing="offlineStore.isSyncing"
 					:pending-invoices-count="offlineStore.pendingInvoicesCount"
-					:is-any-dialog-open="uiStore.isAnyDialogOpen"
 					:cache-syncing="itemStore.cacheSyncing"
 					:cache-stats="itemStore.cacheStats"
 					:stock-sync-active="isStockSyncActive"
@@ -224,282 +23,167 @@
 					:silent-print-enabled="posSettingsStore.silentPrint"
 					:qz-connected="qzConnected"
 					:disable-offline-mode="posSettingsStore.disableOfflineMode"
+					@menu-click="showMenu = !showMenu"
 					@sync-click="handleSyncClick"
 					@printer-click="openHistoryDialog"
 					@refresh-click="handleRefresh"
 					@clear-cache="handleClearCache"
+					@shortcuts-click="showShortcuts = true"
+					@lock-click="lockSession()"
 				/>
 
-				<!-- Main Content: Responsive Layout -->
-				<div
-					v-if="shiftStore.hasOpenShift"
-					class="flex-1 flex overflow-hidden relative"
-				>
-					<!-- Main Content Container -->
-					<div
-						ref="containerRef"
-						class="flex-1 flex flex-col lg:flex-row overflow-hidden relative"
-					>
-					<!-- Mobile Tab Navigation -->
-					<div
-						class="lg:hidden bg-white border-b-2 border-black flex sticky top-0 z-[100]"
-					>
-						<button
-							@click="handleTabSwitch('items')"
-							:class="[
-								'flex-1 px-3 py-3 text-xs font-bold uppercase tracking-wider transition-[color,background-color,border-color] duration-100 relative touch-manipulation rounded-none border-r border-gray-200',
-								uiStore.mobileActiveTab === 'items'
-									? 'text-black bg-gray-100 border-b-4 border-black'
-									: 'text-gray-600 hover:text-gray-800 hover:bg-gray-50 active:bg-gray-100',
-							]"
-							:aria-label="__('View items')"
-							:aria-selected="uiStore.mobileActiveTab === 'items'"
-							role="tab"
-						>
-							<div class="flex items-center justify-center gap-1.5">
-								<svg
-									class="w-5 h-5"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
-									/>
-								</svg>
-								<span>{{ __("Items") }}</span>
-							</div>
-						</button>
-						<button
-							@click="handleTabSwitch('cart')"
-							:class="[
-								'flex-1 px-3 py-3 text-xs font-bold uppercase tracking-wider transition-[color,background-color,border-color] duration-100 relative touch-manipulation rounded-none',
-								uiStore.mobileActiveTab === 'cart'
-									? 'text-black bg-gray-100 border-b-4 border-black'
-									: 'text-gray-600 hover:text-gray-800 hover:bg-gray-50 active:bg-gray-100',
-							]"
-							:aria-label="__('View cart')"
-							:aria-selected="uiStore.mobileActiveTab === 'cart'"
-							role="tab"
-						>
-							<div class="flex items-center justify-center gap-1.5">
-								<svg
-									class="w-5 h-5"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"
-									/>
-								</svg>
-								<span>{{ __("Cart") }}</span>
-								<span
-									v-if="cartStore.itemCount > 0"
-									class="bg-blue-600 text-white text-[10px] font-bold rounded-none min-w-[20px] h-5 px-1.5 flex items-center justify-center border border-blue-700"
-								>
-									{{ cartStore.itemCount }}
-								</span>
-							</div>
-						</button>
-					</div>
+				<!-- PWA install banner: its own row, so it never covers the top bar -->
+				<InstallAppBadge class="app__note" />
 
-					<!-- Left: Items Selector (Desktop) / Tab Content (Mobile) -->
-					<keep-alive>
-						<div
-							v-if="uiStore.isDesktop || uiStore.mobileActiveTab === 'items'"
-							:style="{
-								width: uiStore.isDesktop ? uiStore.leftPanelWidth + 'px' : '100%',
-							}"
-							:class="[
-								'flex flex-col bg-white overflow-hidden',
-								uiStore.isDesktop ? 'flex-shrink-0' : 'flex-1',
-							]"
-							style="contain: layout style paint"
-						>
-							<ItemsSelector
-								ref="itemsSelectorRef"
-								:pos-profile="shiftStore.profileName"
-								:cart-items="cartStore.invoiceItems"
-								:currency="shiftStore.profileCurrency"
-								@item-selected="handleItemSelected"
-							/>
-						</div>
-					</keep-alive>
-
-					<!-- Draggable Divider (Desktop Only) -->
+				<main class="screen" data-screen="sale">
 					<div
-						v-if="uiStore.isDesktop"
-						ref="dividerRef"
-						role="separator"
-						aria-orientation="vertical"
-						@pointerdown="startResize"
-						class="w-[2px] bg-gray-200 hover:bg-blue-500 cursor-col-resize relative flex-shrink-0 transition-[background-color,width] duration-150 hidden lg:block group"
-						:class="{
-							'bg-blue-600 !w-[2px]': uiStore.isResizing,
-							'pointer-events-none opacity-0': uiStore.isAnyDialogOpen,
-							'z-[1]': !uiStore.isAnyDialogOpen,
-						}"
+						v-if="shiftStore.hasOpenShift"
+						ref="saleRef"
+						class="sale"
+						:class="{ 'is-split': isSplitting }"
+						:style="uiStore.cartSplit ? { '--split': `${uiStore.cartSplit}%` } : null"
+						@click.self="closeCartSheet"
 					>
-						<!-- Hover area expansion -->
+						<InvoiceCart
+							:items="cartStore.invoiceItems"
+							:customer="cartStore.customer"
+							:subtotal="cartStore.subtotal"
+							:tax-amount="cartStore.totalTax"
+							:discount-amount="cartStore.totalDiscount"
+							:grand-total="cartStore.grandTotal"
+							:pos-profile="shiftStore.profileName"
+							:currency="shiftStore.profileCurrency"
+							:applied-offers="cartStore.appliedOffers"
+							:warehouses="profileWarehouses"
+							:show-pos-order-type="Boolean(shiftStore.currentProfile?.show_pos_order_type)"
+							:default-pos-order-type="shiftStore.currentProfile?.pos_default_order_type"
+							:show-pos-table-no="Boolean(shiftStore.currentProfile?.show_pos_table_no)"
+							@update-quantity="cartStore.updateItemQuantity"
+							@remove-item="(itemCode, uom) => cartStore.removeItem(itemCode, uom)"
+							@select-customer="handleCustomerSelected"
+							@create-customer="handleCreateCustomer"
+							@edit-customer="handleEditCustomer"
+							@proceed-to-payment="handleProceedToPayment"
+							@clear-cart="handleClearCart"
+							@save-draft="handleSaveDraft"
+							@apply-coupon="uiStore.showCouponDialog = true"
+							@show-offers="uiStore.showOffersDialog = true"
+							@remove-offer="
+								(offer) =>
+									cartStore.removeOffer(offer, shiftStore.currentProfile, offersDialogRef)
+							"
+							@update-uom="cartStore.changeItemUOM"
+							@edit-item="handleEditItem"
+							@view-shift="uiStore.showOpenShiftDialog = true"
+							@show-drafts="openDraftDialog"
+							@show-history="openHistoryDialog"
+							@show-return="openReturnDialog"
+							@close-shift="handleCloseShift"
+							@close-cart="closeCartSheet"
+						/>
+
 						<div
-							class="absolute inset-y-0 -left-1.5 -right-1.5 z-10"
-							style="cursor: col-resize"
+							ref="splitRef"
+							class="split"
+							:class="{ 'is-drag': isSplitting }"
+							role="separator"
+							tabindex="0"
+							aria-orientation="vertical"
+							aria-valuemin="0"
+							aria-valuemax="100"
+							:aria-valuenow="splitNow"
+							:aria-label="__('Divider between cart and items')"
+							:title="__('Drag to resize. Double-click to reset.')"
+							@pointerdown="startSplit"
+							@pointermove="moveSplit"
+							@pointerup="endSplit"
+							@pointercancel="endSplit"
+							@dblclick="uiStore.setCartSplit(null)"
+							@keydown="onSplitKey"
 						></div>
-						<!-- Sleek Grab Handle with Dots -->
-						<div
-							class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-9 bg-white border border-gray-200 rounded-sm shadow-sm flex flex-col justify-center items-center gap-[3px] cursor-col-resize transition-all duration-150 group-hover:border-blue-400 group-hover:shadow-md z-20"
-							:class="{
-								'!border-blue-600 !shadow-sm': uiStore.isResizing,
-							}"
-						>
-							<div class="grid grid-cols-1 gap-[3px] opacity-50 group-hover:opacity-100 transition-opacity">
-								<div class="h-1 w-1 bg-gray-400 rounded-full transition-colors duration-150 group-hover:bg-gray-500" :class="{ '!bg-gray-600': uiStore.isResizing }"></div>
-								<div class="h-1 w-1 bg-gray-400 rounded-full transition-colors duration-150 group-hover:bg-gray-500" :class="{ '!bg-gray-600': uiStore.isResizing }"></div>
-								<div class="h-1 w-1 bg-gray-400 rounded-full transition-colors duration-150 group-hover:bg-gray-500" :class="{ '!bg-gray-600': uiStore.isResizing }"></div>
-								<div class="h-1 w-1 bg-gray-400 rounded-full transition-colors duration-150 group-hover:bg-gray-500" :class="{ '!bg-gray-600': uiStore.isResizing }"></div>
-								
-							</div>
-						</div>
+
+						<ItemsSelector
+							ref="itemsSelectorRef"
+							:pos-profile="shiftStore.profileName"
+							:cart-items="cartStore.invoiceItems"
+							:currency="shiftStore.profileCurrency"
+							@item-selected="handleItemSelected"
+						/>
 					</div>
 
-					<!-- Right: Invoice Cart (Desktop) / Tab Content (Mobile) -->
-					<keep-alive>
-						<div
-							v-if="uiStore.isDesktop || uiStore.mobileActiveTab === 'cart'"
-							:class="[
-								'flex flex-col bg-gray-50 overflow-hidden',
-								uiStore.isDesktop ? 'flex-1' : 'flex-1',
-							]"
-							style="min-width: 300px; contain: layout style paint"
-						>
-							<InvoiceCart
-								:items="cartStore.invoiceItems"
-								:customer="cartStore.customer"
-								:subtotal="cartStore.subtotal"
-								:tax-amount="cartStore.totalTax"
-								:discount-amount="cartStore.totalDiscount"
-								:grand-total="cartStore.grandTotal"
-								:pos-profile="shiftStore.profileName"
-								:currency="shiftStore.profileCurrency"
-								:applied-offers="cartStore.appliedOffers"
-								:warehouses="profileWarehouses"
-								:show-pos-order-type="Boolean(shiftStore.currentProfile?.show_pos_order_type)"
-								:default-pos-order-type="shiftStore.currentProfile?.pos_default_order_type"
-								:show-pos-table-no="Boolean(shiftStore.currentProfile?.show_pos_table_no)"
-								@update-quantity="cartStore.updateItemQuantity"
-								@remove-item="
-									(itemCode, uom) => cartStore.removeItem(itemCode, uom)
-								"
-								@select-customer="handleCustomerSelected"
-								@create-customer="handleCreateCustomer"
-								@edit-customer="handleEditCustomer"
-								@proceed-to-payment="handleProceedToPayment"
-								@clear-cart="handleClearCart"
-								@save-draft="handleSaveDraft"
-								@apply-coupon="uiStore.showCouponDialog = true"
-								@show-offers="uiStore.showOffersDialog = true"
-								@remove-offer="
-									(offer) =>
-										cartStore.removeOffer(
-											offer,
-											shiftStore.currentProfile,
-											offersDialogRef.value
-										)
-								"
-								@update-uom="cartStore.changeItemUOM"
-								@edit-item="handleEditItem"
-								@view-shift="uiStore.showOpenShiftDialog = true"
-								@show-drafts="openDraftDialog"
-								@show-history="openHistoryDialog"
-								@show-return="openReturnDialog"
-								@close-shift="handleCloseShift"
-							/>
-						</div>
-					</keep-alive>
+					<!-- No open shift -->
+					<div v-else class="noshift">
+						<section class="noshift__card">
+							<span class="noshift__ic"><WaIcon name="cash" size="lg" /></span>
+							<h1>{{ __("No open shift") }}</h1>
+							<p>{{ __("Please open a shift to start making sales") }}</p>
+							<button
+								type="button"
+								class="btn btn--pri btn--lg"
+								@click="uiStore.showOpenShiftDialog = true"
+							>
+								{{ __("Open Shift") }}
+							</button>
+						</section>
+					</div>
+				</main>
 
-					<!-- Mobile Floating Cart Button -->
+				<template v-if="shiftStore.hasOpenShift">
 					<button
-						v-if="
-							!uiStore.isDesktop &&
-							uiStore.mobileActiveTab === 'items' &&
-							cartStore.itemCount > 0
-						"
-						@click="uiStore.setMobileTab('cart')"
-						class="lg:hidden fixed bottom-20 end-4 bg-blue-600 text-white border-2 border-black rounded-none p-4 shadow-md hover:bg-blue-700 active:bg-blue-800 transition-[background,box-shadow,transform] duration-200 z-50 touch-manipulation active:scale-95"
+						type="button"
+						class="mcart"
+						:hidden="!cartStore.itemCount"
 						:aria-label="__('View cart with {0} items', [cartStore.itemCount])"
+						@click="openCartSheet"
 					>
-						<div class="relative">
-							<svg
-								class="w-7 h-7"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-								stroke-width="2.5"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"
-								/>
-							</svg>
-							<span
-								class="absolute -top-2 -end-2 bg-red-600 text-white text-xs font-bold rounded-none min-w-[22px] h-[22px] px-1 flex items-center justify-center border border-black shadow-md"
-							>
-								{{ cartStore.itemCount }}
-							</span>
-						</div>
+						<span class="mcart__n num">{{ cartStore.itemCount }}</span>
+						<span class="mcart__t">{{ __("View cart") }}</span>
+						<span class="mcart__s">
+							<b class="num">{{ formatMoney(cartStore.grandTotal, shiftStore.profileCurrency) }}</b>
+						</span>
+						<WaIcon :name="isRTL ? 'chevronStart' : 'chevronEnd'" size="md" />
 					</button>
 
-					<!-- PWA Install Badge (Mobile Only) -->
-					<InstallAppBadge />
-				</div>
-			</div>
-
-			<!-- No Shift Placeholder -->
-			<div
-				v-else
-				class="flex-1 flex items-center justify-center bg-gray-50 p-6"
-				style="max-height: calc(100vh - var(--header-height, 40px))"
-			>
-				<div class="bg-white border border-gray-300 rounded-none p-8 text-center max-w-sm w-full mx-auto">
-					<div
-						class="mx-auto flex items-center justify-center h-16 w-16 rounded-none bg-gray-100 text-gray-650 mb-5"
-					>
-						<svg
-							class="h-10 w-10 text-current"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
+					<nav class="mnav" :aria-label="__('Main sections')">
+						<button
+							v-for="tab in mobileTabs"
+							:key="tab.key"
+							type="button"
+							class="mnav__b"
+							:class="{ 'is-on': tab.active }"
+							:aria-current="tab.active && tab.key !== 'more' ? 'page' : undefined"
+							:aria-haspopup="tab.key === 'more' ? 'dialog' : undefined"
+							@click="tab.key === 'more' ? (showMenu = !showMenu) : handleMenuAction(tab.key)"
 						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								stroke-width="1.5"
-								d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-							/>
-						</svg>
-					</div>
-					<h3 class="text-base font-bold text-gray-900 uppercase tracking-wider">
-						{{ __("Welcome to POS Next") }}
-					</h3>
-					<p class="mt-2 text-xs text-gray-500">
-						{{ __("Please open a shift to start making sales") }}
-					</p>
-					<button
-						@click="uiStore.showOpenShiftDialog = true"
-						class="mt-6 w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 text-xs font-bold uppercase tracking-wider rounded-none border border-black bg-black text-white hover:bg-gray-800 transition-colors"
-					>
-						{{ __("Open Shift") }}
-					</button>
-				</div>
+							<span class="mnav__i">
+								<WaIcon :name="tab.icon" size="md" />
+								<i v-if="tab.badge" class="num" :class="{ 'is-dg': tab.key === 'more' }">{{ tab.badge }}</i>
+							</span>
+							<span>{{ tab.label }}</span>
+						</button>
+					</nav>
+				</template>
+
+				<POSFooter />
 			</div>
+
+			<ManagementSlider
+				v-if="shiftStore.hasOpenShift"
+				v-model="showMenu"
+				:screen="currentScreen"
+				:user-name="userName"
+				:profile-name="shiftStore.profileName"
+				:drafts-count="draftsStore.draftsCount"
+				:pending-invoices-count="offlineStore.pendingInvoicesCount"
+				:allow-return="canAccessShiftActions && posSettingsStore.allowReturn"
+				:can-close-shift="canAccessShiftActions && canCloseShift"
+				:can-switch-to-desk="canAccessShiftActions && canSwitchToDesk"
+				:show-settings="canAccessPOSSettings"
+				:is-offline="offlineStore.isOffline"
+				@menu-clicked="handleMenuAction"
+			/>
+
+			<KeyboardShortcutsDialog v-model="showShortcuts" />
 
 			<!-- Payment Dialog -->
 		<PaymentDialog
@@ -523,8 +207,11 @@
 			:target-doctype="cartStore.targetDoctype"
 			:is-submitting="cartStore.isSubmitting"
 			:remarks="cartStore.invoiceRemarks"
+			:applied-offer-count="cartStore.appliedOffers.length"
 			@payment-completed="handlePaymentCompleted"
 			@update-additional-discount="handleAdditionalDiscountUpdate"
+			@show-offers="uiStore.showOffersDialog = true"
+			@show-coupon="uiStore.showCouponDialog = true"
 		/>
 
 			<!-- Customer Selection Dialog -->
@@ -543,7 +230,7 @@
 			<!-- Shift Closing Dialog -->
 			<ShiftClosingDialog
 				v-model="uiStore.showCloseShiftDialog"
-				:opening-shift="shiftStore.currentShift?.name"
+				:opening-shift="shiftStore.currentShift?.name || ''"
 				@shift-closed="handleShiftClosed"
 			/>
 
@@ -598,7 +285,7 @@
 						cartStore.removeOffer(
 							offer,
 							shiftStore.currentProfile,
-							offersDialogRef.value
+							offersDialogRef
 						)
 				"
 			/>
@@ -700,6 +387,7 @@
 				@load-draft="handleLoadDraftFromManagement"
 				@delete-draft="handleDeleteDraft"
 				@refresh-history="loadInvoiceHistoryData"
+				@return-created="handleReturnCreated"
 			/>
 
 			<!-- Invoice Detail Dialog -->
@@ -712,310 +400,161 @@
 			/>
 
 			<!-- Clear Cart Confirmation Dialog -->
-			<Dialog
-				v-model="uiStore.showClearCartDialog"
-				:options="{ title: __('Clear Cart?'), size: 'xs' }"
-			>
-				<template #body-content>
-					<div class="py-3">
-						<p class="text-sm text-gray-600">
-							{{ __("Remove all {0} items from cart?", [cartStore.itemCount]) }}
-						</p>
-					</div>
+			<WaDialog v-model="uiStore.showClearCartDialog" class="sd-confirm" :title="__('Clear Cart?')">
+				<p class="ask__p">{{ __("All items in the cart ({0}) will be removed.", [cartStore.itemCount]) }}</p>
+				<template #foot>
+					<button type="button" class="btn ask__push" @click="uiStore.showClearCartDialog = false">
+						{{ __("Cancel") }}
+					</button>
+					<button type="button" class="btn btn--danger" data-autofocus @click="confirmClearCart">
+						<WaIcon name="trash" />{{ __("Clear All") }}
+					</button>
 				</template>
-				<template #actions>
-					<div class="flex gap-2 w-full">
-						<Button
-							class="flex-1"
-							variant="subtle"
-							@click="uiStore.showClearCartDialog = false"
-						>
-							{{ __("Cancel") }}
-						</Button>
-						<Button
-							class="flex-1"
-							variant="solid"
-							theme="red"
-							@click="confirmClearCart"
-						>
-							{{ __("Clear All") }}
-						</Button>
-					</div>
-				</template>
-			</Dialog>
+			</WaDialog>
 
 			<!-- Logout Confirmation Dialog -->
-			<Dialog
+			<WaDialog
 				v-model="uiStore.showLogoutDialog"
-				:options="{ title: __('Sign Out Confirmation'), size: 'md' }"
+				class="sd-confirm"
+				:title="shiftStore.hasOpenShift ? __('Your Shift is Still Open!') : __('Sign Out?')"
 				:dismissable="!session.logout.loading"
 			>
-				<template #body-content>
-					<!-- WITH SHIFT OPEN -->
-					<div v-if="shiftStore.hasOpenShift" class="px-4 py-5">
-						<div class="text-center mb-6">
-							<div
-								class="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-gradient-to-br from-red-100 to-red-200 shadow-md mb-4"
-							>
-								<svg
-									class="h-8 w-8 text-red-600"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
-									/>
-								</svg>
-							</div>
-							<h3 class="text-lg font-bold text-red-600 mb-2">
-								{{ __("Your Shift is Still Open!") }}
-							</h3>
-							<p class="text-sm text-gray-600 max-w-sm mx-auto" v-if="canCloseShift">
-								{{
-									__("Close your shift first to save all transactions properly")
-								}}
-							</p>
-							<p class="text-sm text-gray-600 max-w-sm mx-auto font-medium" v-else>
-								{{
-									__("Your shift is still open. Only users with role '{0}' are allowed to close this shift.", [shiftStore.currentProfile?.role_allowed_to_closing_shift])
-								}}
-							</p>
-						</div>
-
-						<!-- Action Buttons -->
-						<div class="space-y-3 max-w-md mx-auto">
-							<!-- Recommended Action - BLUE -->
-							<button
-								v-if="canCloseShift"
-								@click="logoutWithCloseShift"
-								:disabled="session.logout.loading"
-								class="w-full flex items-center justify-center px-5 py-4 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 text-white font-semibold rounded-lg shadow-lg hover:shadow-blue-500/30 transition-[background,box-shadow,opacity,transform] duration-200 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-[1.02] active:scale-[0.98]"
-							>
-								<svg
-									class="w-5 h-5 me-2"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z"
-									/>
-								</svg>
-								{{ __("Close Shift & Sign Out") }}
-							</button>
-
-							<!-- Alternative Actions -->
-							<div class="grid grid-cols-2 gap-2">
-								<button
-									@click="confirmLogout"
-									:disabled="session.logout.loading"
-									class="px-4 py-3 bg-gradient-to-r from-red-500 to-red-600 hover:from-red-600 hover:to-red-700 text-white font-semibold text-sm rounded-lg shadow-md hover:shadow-red-500/30 transition-[background,box-shadow,opacity] duration-200 disabled:opacity-50 disabled:cursor-not-allowed"
-									:class="!canCloseShift ? 'col-span-2 py-4 text-base' : ''"
-								>
-									{{ canCloseShift ? __("Skip & Sign Out") : __("Sign Out Only") }}
-								</button>
-								<button
-									@click="uiStore.showLogoutDialog = false"
-									:disabled="session.logout.loading"
-									class="px-4 py-3 bg-white hover:bg-gray-50 text-gray-700 font-semibold text-sm rounded-lg transition-[background-color,border-color,opacity] duration-200 disabled:opacity-50 disabled:cursor-not-allowed border border-gray-300 hover:border-gray-400"
-								>
-									{{ __("Cancel") }}
-								</button>
-							</div>
-						</div>
-					</div>
-
-					<!-- WITHOUT SHIFT (Simple confirmation) -->
-					<div v-else class="px-4 py-5">
-						<div class="text-center mb-6">
-							<div
-								class="mx-auto flex items-center justify-center h-16 w-16 rounded-full bg-gradient-to-br from-red-100 to-red-200 shadow-md mb-4"
-							>
-								<svg
-									class="h-8 w-8 text-red-600"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										stroke-width="2"
-										d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"
-									/>
-								</svg>
-							</div>
-							<h3 class="text-lg font-bold text-red-600 mb-2">
-								{{ __("Sign Out?") }}
-							</h3>
-							<p class="text-sm text-gray-600">
-								{{ __("You will be logged out of POS Next") }}
-							</p>
-						</div>
-
-						<div class="grid grid-cols-2 gap-3 max-w-sm mx-auto">
-							<button
-								@click="uiStore.showLogoutDialog = false"
-								:disabled="session.logout.loading"
-								class="px-5 py-4 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg shadow-md hover:shadow-blue-500/30 transition-[background-color,box-shadow,opacity,transform] duration-200 disabled:opacity-50 transform hover:scale-[1.02] active:scale-[0.98]"
-							>
-								{{ __("Cancel") }}
-							</button>
-							<button
-								@click="confirmLogout"
-								:disabled="session.logout.loading"
-								class="px-5 py-4 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800 text-white font-semibold rounded-lg shadow-lg hover:shadow-red-500/30 transition-[background,box-shadow,opacity,transform] duration-200 disabled:opacity-50 disabled:cursor-not-allowed transform hover:scale-[1.02] active:scale-[0.98]"
-							>
-								<span v-if="!session.logout.loading">{{ __("Sign Out") }}</span>
-								<span v-else class="flex items-center justify-center">
-									<svg
-										class="animate-spin h-5 w-5 me-2"
-										fill="none"
-										viewBox="0 0 24 24"
-									>
-										<circle
-											class="opacity-25"
-											cx="12"
-											cy="12"
-											r="10"
-											stroke="currentColor"
-											stroke-width="4"
-										></circle>
-										<path
-											class="opacity-75"
-											fill="currentColor"
-											d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-										></path>
-									</svg>
-									{{ __("Signing Out...") }}
-								</span>
-							</button>
-						</div>
-					</div>
+				<p class="ask__p">
+					<template v-if="!shiftStore.hasOpenShift">
+						{{ __("You will be logged out of POS Next") }}
+					</template>
+					<template v-else-if="canCloseShift">
+						{{ __("Close your shift first to save all transactions properly") }}
+					</template>
+					<template v-else>
+						{{
+							__("Your shift is still open. Only users with role '{0}' are allowed to close this shift.", [
+								shiftStore.currentProfile?.role_allowed_to_closing_shift,
+							])
+						}}
+					</template>
+				</p>
+				<template #foot>
+					<button
+						type="button"
+						class="btn ask__push"
+						:disabled="session.logout.loading"
+						@click="uiStore.showLogoutDialog = false"
+					>
+						{{ __("Cancel") }}
+					</button>
+					<button
+						type="button"
+						class="btn btn--danger"
+						:disabled="session.logout.loading"
+						@click="confirmLogout"
+					>
+						<template v-if="session.logout.loading">{{ __("Signing Out...") }}</template>
+						<template v-else-if="!shiftStore.hasOpenShift">{{ __("Sign Out") }}</template>
+						<template v-else>{{ canCloseShift ? __("Skip & Sign Out") : __("Sign Out Only") }}</template>
+					</button>
+					<button
+						v-if="shiftStore.hasOpenShift && canCloseShift"
+						type="button"
+						class="btn btn--pri"
+						data-autofocus
+						:disabled="session.logout.loading"
+						@click="logoutWithCloseShift"
+					>
+						{{ __("Close Shift & Sign Out") }}
+					</button>
 				</template>
-			</Dialog>
+			</WaDialog>
 
 			<!-- Success Dialog -->
-			<Dialog
+			<WaDialog
 				v-model="uiStore.showSuccessDialog"
-				:options="{ title: __('Invoice Created Successfully'), size: 'md' }"
+				raw
+				class="pd3 pd--done"
+				:aria-label="__('Invoice Created Successfully')"
+				@close="focusSearch"
 			>
-				<template #body-content>
-					<div class="text-center py-6">
-						<div
-							class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-green-100"
-						>
-							<svg
-								class="h-6 w-6 text-green-600"
-								fill="none"
-								stroke="currentColor"
-								viewBox="0 0 24 24"
-							>
-								<path
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									stroke-width="2"
-									d="M5 13l4 4L19 7"
-								/>
-							</svg>
+				<div class="done">
+					<div class="done__l">
+						<span class="done__ok"><WaIcon name="tick" size="md" />{{ __("Sale completed") }}</span>
+						<template v-if="uiStore.lastChangeAmount > 0">
+							<small>{{ __("Change for customer") }}</small>
+							<b class="num">{{ formatMoney(uiStore.lastChangeAmount, shiftStore.profileCurrency) }}</b>
+						</template>
+						<template v-else>
+							<small>{{ __("Total") }}</small>
+							<b class="num done__total">{{ formatMoney(uiStore.lastInvoiceTotal, shiftStore.profileCurrency) }}</b>
+						</template>
+					</div>
+					<div class="done__r">
+						<dl>
+							<dt>{{ __("Invoice Number") }}</dt>
+							<dd class="num done__no">{{ uiStore.lastInvoiceName }}</dd>
+							<template v-if="uiStore.lastChangeAmount > 0">
+								<dt>{{ __("Total") }}</dt>
+								<dd class="num">{{ formatMoney(uiStore.lastInvoiceTotal, shiftStore.profileCurrency) }}</dd>
+							</template>
+							<dt>{{ __("Paid Amount") }}</dt>
+							<dd class="num">{{ formatMoney(uiStore.lastPaidAmount, shiftStore.profileCurrency) }}</dd>
+						</dl>
+						<div class="done__acts">
+							<button type="button" class="btn done__print" @click="printLastInvoice">
+								<WaIcon name="print" />{{ __("Print Invoice") }}
+							</button>
+							<button type="button" class="btn btn--pri btn--lg" data-autofocus @click="startNewInvoice">
+								{{ __("New invoice") }}
+							</button>
 						</div>
-						<h3 class="mt-4 text-lg font-medium text-gray-900">
-							{{
-								__("Invoice {0} created successfully!", [uiStore.lastInvoiceName])
-							}}
-						</h3>
-						<p class="mt-2 text-sm text-gray-500">
-							{{ __("Paid: {0}", [formatCurrency(uiStore.lastPaidAmount)]) }}
-						</p>
 					</div>
-				</template>
-				<template #actions>
-					<div class="flex gap-2">
-						<Button variant="subtle" @click="uiStore.showSuccessDialog = false">
-							{{ __("Close") }}
-						</Button>
-						<Button
-							variant="solid"
-							theme="blue"
-							@click="
-								() => {
-									handlePrintInvoice({ name: uiStore.lastInvoiceName }, true);
-									uiStore.showSuccessDialog = false;
-								}
-							"
-						>
-							{{ __("Print Invoice") }}
-						</Button>
-					</div>
-				</template>
-			</Dialog>
+				</div>
+			</WaDialog>
 
 			<!-- Error Dialog -->
-			<Dialog
+			<WaDialog
 				v-model="uiStore.showErrorDialog"
-				:options="{ title: uiStore.errorDialogTitle || __('Error'), size: 'md' }"
+				class="sd-confirm"
+				:title="uiStore.errorDialogTitle || __('Error')"
 			>
-				<template #body-content>
-					<div class="py-3">
-						<p class="text-sm text-gray-700 whitespace-pre-line">
-							{{ uiStore.errorDialogMessage || __("An unexpected error occurred.") }}
-						</p>
-						<div
-							v-if="uiStore.errorDetails"
-							class="mt-3 pt-3 border-t border-gray-200"
-						>
-							<p class="text-xs text-gray-500">{{ uiStore.errorDetails }}</p>
-						</div>
-					</div>
+				<p class="ask__p">{{ uiStore.errorDialogMessage || __("An unexpected error occurred.") }}</p>
+				<p v-if="uiStore.errorDetails" class="ask__more">{{ uiStore.errorDetails }}</p>
+				<template #foot>
+					<button
+						v-if="
+							uiStore.errorRetryAction === 'sync' &&
+							uiStore.errorRetryActionData?.failedInvoiceId
+						"
+						type="button"
+						class="btn btn--danger"
+						@click="handleDeleteFailedInvoice"
+					>
+						{{ __("Delete Invoice") }}
+					</button>
+					<button
+						type="button"
+						class="btn ask__push"
+						:data-autofocus="uiStore.errorRetryAction ? undefined : ''"
+						@click="uiStore.clearError()"
+					>
+						{{ __("Close") }}
+					</button>
+					<button
+						v-if="uiStore.errorRetryAction"
+						type="button"
+						class="btn btn--pri"
+						data-autofocus
+						@click="handleErrorRetry"
+					>
+						{{ __("Try Again") }}
+					</button>
 				</template>
-				<template #actions>
-					<div class="flex justify-between items-center w-full">
-						<Button
-							v-if="
-								uiStore.errorRetryAction === 'sync' &&
-								uiStore.errorRetryActionData?.failedInvoiceId
-							"
-							variant="outline"
-							theme="red"
-							@click="handleDeleteFailedInvoice"
-						>
-							{{ __("Delete Invoice") }}
-						</Button>
-						<div v-else></div>
-						<div class="flex gap-2">
-							<Button variant="subtle" @click="uiStore.clearError()">
-								{{ __("Close") }}
-							</Button>
-							<Button
-								v-if="uiStore.errorRetryAction"
-								variant="solid"
-								@click="handleErrorRetry"
-							>
-								{{ __("Try Again") }}
-							</Button>
-						</div>
-					</div>
-				</template>
-			</Dialog>
+			</WaDialog>
 
-			<!-- Clear Cache Overlay -->
 			<ClearCacheOverlay
 				ref="clearCacheOverlayRef"
 				:show="showClearCacheDialog"
 				@cancel="showClearCacheDialog = false"
 				@confirm="confirmClearCache"
 			/>
-
-			<!-- Footer -->
-			<POSFooter class="pos-footer" />
-			</div>
 		</template>
 
 		<!-- Session Lock Screen (outside v-if/v-else so it renders even during loading) -->
@@ -1036,8 +575,12 @@ import ShiftClosingDialog from "@/components/ShiftClosingDialog.vue";
 import ShiftOpeningDialog from "@/components/ShiftOpeningDialog.vue";
 import ClearCacheOverlay from "@/components/common/ClearCacheOverlay.vue";
 import SessionLockScreen from "@/components/common/SessionLockScreen.vue";
+import InstallAppBadge from "@/components/common/InstallAppBadge.vue";
 import LoadingSpinner from "@/components/common/LoadingSpinner.vue";
 import POSFooter from "@/components/common/POSFooter.vue";
+import WaDialog from "@/components/common/WaDialog.vue";
+import WaIcon from "@/components/common/WaIcon.vue";
+import KeyboardShortcutsDialog from "@/components/pos/KeyboardShortcutsDialog.vue";
 import ManagementSlider from "@/components/pos/ManagementSlider.vue";
 import POSHeader from "@/components/pos/POSHeader.vue";
 import ChangePasswordDialog from "@/components/pos/ChangePasswordDialog.vue";
@@ -1062,6 +605,7 @@ import InvoiceDetailDialog from "@/components/invoices/InvoiceDetailDialog.vue";
 import { useRealtimeStock } from "@/composables/useRealtimeStock";
 import { useSessionLock } from "@/composables/useSessionLock";
 import { usePOSEvents } from "@/composables/usePOSEvents";
+import { useDisplay } from "@/composables/useDisplay";
 import { useLocale } from "@/composables/useLocale";
 import { session } from "@/data/session";
 import { useUserData } from "@/data/user";
@@ -1078,9 +622,10 @@ import {
 } from "@/utils/printInvoice";
 import { qzConnected, connect as qzConnect, disconnect as qzDisconnect } from "@/utils/qzTray";
 
-import { Button, Dialog, createResource } from "frappe-ui";
+import { createResource } from "frappe-ui";
 import { call } from "@/utils/apiWrapper";
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { formatCurrency as formatMoney } from "@/utils/currency";
+import { computed, nextTick, onMounted, onUnmounted, ref, toRef, watch } from "vue";
 import { useToast } from "@/composables/useToast";
 
 import { useCustomerSearchStore } from "@/stores/customerSearch";
@@ -1115,7 +660,7 @@ const settingsStore = posSettingsStore;
 const { onStockUpdate } = useRealtimeStock();
 
 // Session lock (inactivity + tab-refocus)
-const { lock: lockSession, configure: configureSessionLock, startActivityTracking, stopActivityTracking } = useSessionLock();
+const { isLocked, lock: lockSession, configure: configureSessionLock, startActivityTracking, stopActivityTracking } = useSessionLock();
 
 // POS Events system
 const {
@@ -1127,7 +672,7 @@ const {
 } = usePOSEvents();
 
 // Initialize toast
-const { showSuccess, showError, showWarning } = useToast();
+const { showSuccess, showError, showWarning, showInfo } = useToast();
 
 // Initialize logger
 const log = logger.create("POSSale");
@@ -1138,11 +683,12 @@ const { userName, userImage } = useUserData();
 // Locale composable for RTL support
 const { isRTL } = useLocale();
 
+// Phone layout and touch mode of this device
+const { isMobile, isTouch } = useDisplay();
+
 // Component refs
 const itemsSelectorRef = ref(null);
 const offersDialogRef = ref(null);
-const containerRef = ref(null);
-const dividerRef = ref(null);
 const pendingPaymentAfterCustomer = ref(false);
 const logoutAfterClose = ref(false);
 const editCustomer = ref(null); // Customer being edited (null for create mode)
@@ -1269,18 +815,7 @@ const canAccessPOSSettings = computed(() => {
 	return Boolean(bootstrapStore.data?.is_system_manager);
 });
 
-// Resize state
-let resizeState = null;
-let bodyStyleSnapshot = null;
-
 onMounted(async () => {
-	// Window resize listeners (passive for better performance)
-	const handleResize = () => {
-		uiStore.setWindowWidth(window.innerWidth);
-		updateLayoutBounds();
-	};
-	window.addEventListener("resize", handleResize, { passive: true });
-
 	// Set up real-time stock update listener
 	const cleanup = onStockUpdate(async (stockUpdates) => {
 		// Filter updates to only include items from our warehouse(s)
@@ -1447,7 +982,6 @@ onMounted(async () => {
 		if (_initializedKey && _initializedKey === currentInitKey) {
 			log.debug("Skipping init — already initialized (remount)");
 			startActivityTracking();
-			updateLayoutBounds();
 			return;
 		}
 
@@ -1460,7 +994,6 @@ onMounted(async () => {
 				// Original caller handles errors; this mount just waits
 			}
 			if (_initializedKey) startActivityTracking();
-			updateLayoutBounds();
 			return;
 		}
 
@@ -1470,8 +1003,6 @@ onMounted(async () => {
 
 		// Start session lock tracking only after POS is fully ready
 		if (_initializedKey) startActivityTracking();
-
-		updateLayoutBounds();
 	} catch (error) {
 		_posInitPromise = null;
 		log.error("Error checking shift:", error);
@@ -1542,10 +1073,7 @@ onMounted(async () => {
 watch(
 	() => shiftStore.hasOpenShift,
 	(value) => {
-		if (value && typeof window !== "undefined") {
-			updateLayoutBounds();
-			return;
-		}
+		if (value) return;
 
 		uiStore.showDraftDialog = false;
 		uiStore.showHistoryDialog = false;
@@ -1682,12 +1210,6 @@ watch(
 );
 
 onUnmounted(() => {
-	window.removeEventListener("resize", () => {
-		uiStore.setWindowWidth(window.innerWidth);
-		updateLayoutBounds();
-	});
-	stopResize();
-
 	// Stop periodic stock sync on unmount
 	offlineWorker.stopStockSync().catch(() => {});
 });
@@ -2049,12 +1571,14 @@ async function handleDeleteFailedInvoice() {
 }
 
 async function handleErrorRetry() {
+	// Read the action first: clearError() resets it
+	const action = uiStore.errorRetryAction;
 	uiStore.clearError();
-	if (uiStore.errorRetryAction === "payment") {
+	if (action === "payment") {
 		setTimeout(() => {
 			uiStore.showPaymentDialog = true;
 		}, 300);
-	} else if (uiStore.errorRetryAction === "sync") {
+	} else if (action === "sync") {
 		await offlineStore.loadPendingInvoices();
 		setTimeout(() => {
 			handleSyncClick();
@@ -2203,7 +1727,7 @@ async function handlePaymentCompleted(paymentData) {
 					);
 				} catch (error) {
 					log.error("Offline auto-print error:", error);
-					uiStore.showSuccess(offlineReceiptName, grandTotal, paymentData.paid_amount);
+					uiStore.showSuccess(offlineReceiptName, grandTotal, paymentData.paid_amount, paymentData.change_amount);
 					showWarning(
 						__("Invoice {0} saved offline but print failed — open Print from the success dialog", [
 							offlineReceiptName,
@@ -2211,7 +1735,7 @@ async function handlePaymentCompleted(paymentData) {
 					);
 				}
 			} else {
-				uiStore.showSuccess(offlineReceiptName, grandTotal, paymentData.paid_amount);
+				uiStore.showSuccess(offlineReceiptName, grandTotal, paymentData.paid_amount, paymentData.change_amount);
 				showSuccess(__("Invoice saved offline. Will sync when online"));
 			}
 		} else {
@@ -2275,7 +1799,7 @@ async function handlePaymentCompleted(paymentData) {
 						showWarning(__("Invoice {0} created but print failed", [invoiceName]));
 					}
 				} else {
-					uiStore.showSuccess(invoiceName, invoiceTotal, paidAmount);
+					uiStore.showSuccess(invoiceName, invoiceTotal, paidAmount, paymentData.change_amount);
 					showSuccess(__("Invoice {0} created successfully", [invoiceName]));
 				}
 			}
@@ -2445,10 +1969,6 @@ function switchToDesk() {
 	}
 
 	window.location.assign("/app");
-}
-
-function formatCurrency(amount) {
-	return Number.parseFloat(amount || 0).toFixed(2);
 }
 
 async function confirmLogout() {
@@ -2805,111 +2325,6 @@ async function handleSyncAll() {
 	}
 }
 
-// Resizable layout helpers
-function updateLayoutBounds() {
-	if (!containerRef.value) return;
-	const containerWidth = containerRef.value.offsetWidth;
-	uiStore.updateLayoutBounds(containerWidth);
-}
-
-function startResize(event) {
-	if (!containerRef.value || !dividerRef.value) {
-		return;
-	}
-	if (event.isPrimary === false) {
-		return;
-	}
-	if (event.button !== undefined && event.button !== 0 && event.pointerType !== "touch") {
-		return;
-	}
-
-	updateLayoutBounds();
-
-	resizeState = {
-		pointerId: event.pointerId,
-		startX: event.clientX,
-		startWidth: uiStore.leftPanelWidth,
-		containerWidth: containerRef.value?.offsetWidth ?? 1120,
-	};
-
-	uiStore.setResizing(true);
-
-	bodyStyleSnapshot = {
-		cursor: document.body.style.cursor,
-		userSelect: document.body.style.userSelect,
-	};
-
-	// Add document-level event listeners for dragging
-	document.addEventListener("pointermove", handleResize);
-	document.addEventListener("pointerup", stopResize);
-	document.addEventListener("pointercancel", stopResize);
-
-	dividerRef.value.setPointerCapture?.(event.pointerId);
-	document.body.style.cursor = "col-resize";
-	document.body.style.userSelect = "none";
-	event.preventDefault();
-}
-
-function handleResize(event) {
-	if (
-		!uiStore.isResizing ||
-		!resizeState ||
-		(event.pointerId ?? resizeState.pointerId) !== resizeState.pointerId
-	) {
-		return;
-	}
-
-	event.preventDefault();
-
-	const containerWidth = containerRef.value?.offsetWidth ?? resizeState.containerWidth;
-	resizeState.containerWidth = containerWidth;
-
-	const deltaX = event.clientX - resizeState.startX;
-	// In RTL, dragging right should decrease width, so invert deltaX
-	const adjustedDelta = isRTL.value ? -deltaX : deltaX;
-	const rawWidth = resizeState.startWidth + adjustedDelta;
-
-	uiStore.setLeftPanelWidth(rawWidth, containerWidth);
-}
-
-function stopResize(event) {
-	if (!uiStore.isResizing || !resizeState) {
-		return;
-	}
-
-	if (event?.pointerId !== undefined && event.pointerId !== resizeState.pointerId) {
-		return;
-	}
-
-	if (event?.preventDefault) {
-		event.preventDefault();
-	}
-
-	// Remove document-level event listeners
-	document.removeEventListener("pointermove", handleResize);
-	document.removeEventListener("pointerup", stopResize);
-	document.removeEventListener("pointercancel", stopResize);
-
-	if (dividerRef.value?.hasPointerCapture?.(resizeState.pointerId)) {
-		dividerRef.value.releasePointerCapture(resizeState.pointerId);
-	}
-
-	uiStore.setResizing(false);
-	resizeState = null;
-	restoreBodyStyles();
-	updateLayoutBounds();
-}
-
-function restoreBodyStyles() {
-	if (!bodyStyleSnapshot) {
-		return;
-	}
-
-	document.body.style.cursor = bodyStyleSnapshot.cursor || "";
-	document.body.style.userSelect = bodyStyleSnapshot.userSelect || "";
-	bodyStyleSnapshot = null;
-}
-
 // Management and Promotion handlers
 function handleManagementMenuClick(menuItem) {
 	if (menuItem === "promotions") {
@@ -3092,17 +2507,339 @@ function handlePromotionSaved(data) {
 	showSuccess(data.message || __("Promotion saved successfully"));
 }
 
-// Optimized tab switching for mobile with RAF for smooth transitions
-function handleTabSwitch(tab) {
-	// Use requestAnimationFrame to ensure smooth transitions
-	requestAnimationFrame(() => {
-		uiStore.setMobileTab(tab);
-	});
-}
-</script>
+// ============================================================================
+// SHELL: current screen, menu, shortcuts, splitter, phone cart sheet
+// ============================================================================
+const showMenu = ref(false);
+const showShortcuts = ref(false);
+const cartOpen = ref(false);
+const root = document.documentElement;
 
-<style>
-.pos-footer{
-	display: none !important;
+/** Full-page layer on top of the sale screen, or "sale" */
+const currentScreen = computed(() => {
+	if (uiStore.showDraftDialog) return "drafts";
+	if (showInvoiceManagement.value) return "invoices";
+	if (uiStore.showHistoryDialog) return "history";
+	if (uiStore.showReturnDialog) return "return";
+	if (uiStore.showOfflineInvoicesDialog) return "offline";
+	if (uiStore.showCloseShiftDialog) return "close-shift";
+	if (uiStore.showOpenShiftDialog) return "shift";
+	if (showPromotionManagement.value) return "promotions";
+	if (showStockLookup.value) return "products";
+	if (showPOSSettings.value) return "settings";
+	return "sale";
+});
+
+const mobileTabs = computed(() => {
+	const screen = currentScreen.value;
+	const tabs = [
+		{ key: "sale", icon: "store", label: __("Sales screen") },
+		{ key: "drafts", icon: "pause", label: __("Drafts"), badge: draftsStore.draftsCount },
+		{ key: "invoices", icon: "receipt", label: __("Invoices") },
+		{ key: "shift", icon: "cash", label: __("Shift") },
+	];
+	const inTabs = tabs.some((tab) => tab.key === screen);
+	return [
+		...tabs.map((tab) => ({ ...tab, active: !showMenu.value && tab.key === screen })),
+		{
+			key: "more",
+			icon: "menu",
+			label: __("More"),
+			badge: offlineStore.pendingInvoicesCount,
+			active: showMenu.value || !inTabs,
+		},
+	];
+});
+
+function closeScreens() {
+	uiStore.showDraftDialog = false;
+	uiStore.showHistoryDialog = false;
+	uiStore.showReturnDialog = false;
+	uiStore.showOfflineInvoicesDialog = false;
+	uiStore.showCloseShiftDialog = false;
+	uiStore.showOpenShiftDialog = false;
+	showInvoiceManagement.value = false;
+	showPromotionManagement.value = false;
+	showStockLookup.value = false;
+	showPOSSettings.value = false;
 }
-</style>
+
+// Full pages share one place: the one that opens closes the others, whoever opened it
+const fullPages = [
+	toRef(uiStore, "showDraftDialog"),
+	toRef(uiStore, "showOfflineInvoicesDialog"),
+	toRef(uiStore, "showCloseShiftDialog"),
+	showInvoiceManagement,
+	showPromotionManagement,
+	showPOSSettings,
+];
+watch(fullPages, (now, before) => {
+	const opened = now.findIndex((open, index) => open && !before[index]);
+	if (opened === -1) return;
+	fullPages.forEach((page, index) => {
+		if (index !== opened) page.value = false;
+	});
+});
+
+const MENU_ACTIONS = {
+	sale: () => {},
+	drafts: openDraftDialog,
+	history: openHistoryDialog,
+	return: openReturnDialog,
+	offline: async () => {
+		await offlineStore.loadPendingInvoices();
+		uiStore.showOfflineInvoicesDialog = true;
+	},
+	shift: () => (uiStore.showOpenShiftDialog = true),
+	"close-shift": handleCloseShift,
+	desk: switchToDesk,
+	password: () => (uiStore.showChangePasswordDialog = true),
+	lock: () => lockSession(),
+	logout: () => (uiStore.showLogoutDialog = true),
+	"clear-cache": handleClearCache,
+	refresh: () => {
+		showInfo(__("Refreshing..."));
+		handleRefresh();
+	},
+};
+const KEEP_SCREEN = ["desk", "password", "lock", "logout", "clear-cache", "refresh"];
+
+function handleMenuAction(key) {
+	showMenu.value = false;
+	if (!KEEP_SCREEN.includes(key)) {
+		if (key !== "sale" && key === currentScreen.value) return;
+		closeCartSheet();
+		closeScreens();
+	}
+	const action = MENU_ACTIONS[key];
+	if (action) action();
+	else handleManagementMenuClick(key);
+	if (key === "sale") focusSearch();
+}
+
+/** Ready for the next scan. Not on touch: it would pop up the on-screen keyboard. */
+function focusSearch() {
+	if (isMobile.value || isTouch.value) return;
+	nextTick(() => itemsSelectorRef.value?.focusSearchInput?.());
+}
+
+function startNewInvoice() {
+	uiStore.showSuccessDialog = false;
+	focusSearch();
+}
+
+function printLastInvoice() {
+	handlePrintInvoice({ name: uiStore.lastInvoiceName }, true);
+	startNewInvoice();
+}
+
+// --- Phone cart sheet -------------------------------------------------------
+function openCartSheet() {
+	cartOpen.value = true;
+	document.activeElement?.blur?.();
+}
+
+function closeCartSheet() {
+	cartOpen.value = false;
+}
+
+watch(cartOpen, (open) => {
+	if (open) root.dataset.cart = "open";
+	else delete root.dataset.cart;
+});
+watch(
+	() => [cartStore.itemCount, shiftStore.hasOpenShift],
+	([count, hasShift]) => {
+		root.toggleAttribute("data-hascart", Boolean(count && hasShift));
+		if (!count || !hasShift) closeCartSheet();
+	},
+	{ immediate: true }
+);
+watch(isMobile, closeCartSheet);
+watch(
+	() => shiftStore.hasOpenShift,
+	(open) => {
+		if (!open) showMenu.value = false;
+	}
+);
+
+// --- Global shortcuts -------------------------------------------------------
+const SCREEN_KEYS = { F1: "sale", F3: "invoices", F7: "shift", F10: "drafts" };
+
+/** A dialog that must be answered first (full-page screens and the menu do not count) */
+function hasBlockingDialog() {
+	return Boolean(document.querySelector('[role="dialog"]:not(.pagex):not(.mn)'));
+}
+
+function isTypingTarget(el) {
+	if (!el) return false;
+	if (el.isContentEditable || el.tagName === "TEXTAREA") return true;
+	return (
+		el.tagName === "INPUT" &&
+		!["checkbox", "radio", "button", "submit"].includes((el.getAttribute("type") || "").toLowerCase())
+	);
+}
+
+// Capture phase: F3 and F7 open screens here, before the item and cart panels see them
+// (Alt+I and Alt+G still move the focus to those panels).
+function handleShellKeydown(event) {
+	if (isLocked.value) {
+		event.stopPropagation(); // Nothing behind the lock screen may react
+		if (/^F\d+$/.test(event.key)) event.preventDefault();
+		return;
+	}
+	if (!shiftStore.hasOpenShift || uiStore.isLoading) return;
+
+	const plain = !event.ctrlKey && !event.altKey && !event.metaKey;
+	const ctrl = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+	let run = null;
+	if (plain && !event.shiftKey && SCREEN_KEYS[event.key]) {
+		run = () => handleMenuAction(SCREEN_KEYS[event.key]);
+	} else if (plain && (event.key === "?" || event.key === "؟") && !isTypingTarget(document.activeElement)) {
+		run = () => (showShortcuts.value = true);
+	} else if (ctrl && event.code === "KeyM") {
+		run = () => (showMenu.value = !showMenu.value);
+	} else if (ctrl && event.code === "KeyL") {
+		run = () => lockSession();
+	}
+	if (!run) return;
+
+	event.preventDefault();
+	event.stopPropagation();
+	if (event.repeat) return;
+	if (hasBlockingDialog() && event.code !== "KeyL") return;
+	run();
+}
+
+// --- Phone back button: closes the top layer instead of leaving the POS -----
+// One extra history entry is kept while the page is in use; "back" consumes it.
+function armBack() {
+	if (!isMobile.value || history.state?.posLayer) return;
+	history.pushState({ ...history.state, posLayer: true }, "");
+}
+
+function handlePopState() {
+	if (!isMobile.value || history.state?.posLayer) return;
+	if (isLocked.value) return armBack();
+	if (showMenu.value) {
+		showMenu.value = false;
+	} else if (hasBlockingDialog() || document.querySelector(".pagex")) {
+		// Every dialog and page closes on Escape, topmost first
+		(document.activeElement || document.body).dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+		);
+	} else if (cartOpen.value) {
+		closeCartSheet();
+	} else {
+		history.back();
+		return;
+	}
+	armBack();
+}
+
+// --- Splitter: cart width as a percentage of the sale screen ----------------
+const saleRef = ref(null);
+const splitRef = ref(null);
+const isSplitting = ref(false);
+const splitNow = ref(30);
+let splitOffset = 0;
+let splitMoved = false;
+let itemsObserver = null;
+
+function saleBox() {
+	const rect = saleRef.value.getBoundingClientRect();
+	const pad = Number.parseFloat(getComputedStyle(saleRef.value).paddingInlineStart) || 0;
+	return { left: rect.left + pad, right: rect.right - pad, width: rect.width - 2 * pad };
+}
+
+/** The real percentage, after the minimum widths in pos-sale.css */
+function measuredSplit() {
+	const cart = saleRef.value.querySelector(":scope > .tk");
+	return cart ? (cart.getBoundingClientRect().width / saleBox().width) * 100 : splitNow.value;
+}
+
+function startSplit(event) {
+	if (event.button) return;
+	event.preventDefault();
+	const handle = splitRef.value.getBoundingClientRect();
+	splitOffset = event.clientX - (isRTL.value ? handle.right : handle.left);
+	splitMoved = false;
+	isSplitting.value = true;
+	splitRef.value.setPointerCapture(event.pointerId);
+	splitRef.value.focus({ preventScroll: true });
+}
+
+function moveSplit(event) {
+	if (!isSplitting.value) return;
+	splitMoved = true;
+	const box = saleBox();
+	const edge = event.clientX - splitOffset;
+	const width = isRTL.value ? box.right - edge : edge - box.left;
+	uiStore.setCartSplit((width / box.width) * 100, false);
+}
+
+async function endSplit() {
+	if (!isSplitting.value) return;
+	isSplitting.value = false;
+	if (!splitMoved) return;
+	await nextTick();
+	uiStore.setCartSplit(measuredSplit());
+	focusSearch();
+}
+
+async function onSplitKey(event) {
+	if (event.key === "Home") {
+		uiStore.setCartSplit(null);
+	} else {
+		const towardEnd = isRTL.value ? "ArrowLeft" : "ArrowRight";
+		const step = { ArrowLeft: -2, ArrowRight: -2, [towardEnd]: 2 }[event.key];
+		if (!step) return;
+		uiStore.setCartSplit(measuredSplit() + step, false);
+		await nextTick();
+		if (saleRef.value) uiStore.setCartSplit(measuredSplit());
+	}
+	event.preventDefault();
+	event.stopPropagation();
+}
+
+// The toast sits over the items area, so it never covers the pay button
+watch(
+	saleRef,
+	(sale) => {
+		itemsObserver?.disconnect();
+		itemsObserver = null;
+		const items = sale?.querySelector(":scope > .cat") || sale?.lastElementChild;
+		if (!items) return;
+		itemsObserver = new ResizeObserver(() => {
+			if (!saleRef.value) return;
+			const rect = items.getBoundingClientRect();
+			if (!rect.width) return;
+			splitNow.value = Math.round(measuredSplit());
+			root.style.setProperty("--cat-x", `${rect.left + rect.width / 2}px`);
+			root.style.setProperty("--cat-w", `${rect.width}px`);
+		});
+		itemsObserver.observe(items);
+	},
+	{ flush: "post" }
+);
+
+onMounted(() => {
+	root.dataset.screen = "sale";
+	window.addEventListener("keydown", handleShellKeydown, true);
+	window.addEventListener("popstate", handlePopState);
+	document.addEventListener("click", armBack, true);
+});
+
+onUnmounted(() => {
+	window.removeEventListener("keydown", handleShellKeydown, true);
+	window.removeEventListener("popstate", handlePopState);
+	document.removeEventListener("click", armBack, true);
+	itemsObserver?.disconnect();
+	closeCartSheet();
+	delete root.dataset.cart;
+	delete root.dataset.screen;
+	root.removeAttribute("data-hascart");
+	root.style.removeProperty("--cat-x");
+	root.style.removeProperty("--cat-w");
+});
+</script>

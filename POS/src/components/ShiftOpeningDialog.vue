@@ -1,202 +1,149 @@
 <template>
-  <Dialog v-model="open" :options="{ title: __('Open POS Shift'), size: 'xl' }">
-    <template #body-content>
-      <div class="flex flex-col gap-6">
-        <!-- Step 1: Select POS Profile -->
-        <div v-if="step === 1" class="flex flex-col gap-4">
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-2 text-start">
-              {{ __('Select POS Profile') }}
-            </label>
-            <div v-if="profilesResource.loading" class="text-center py-4">
-              <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-            </div>
-            <div v-else-if="profilesResource.data && profilesResource.data.length > 0" class="grid grid-cols-1 gap-3">
-              <div
-                v-for="profile in profilesResource.data"
-                :key="profile.name"
-                @click="selectPosProfile(profile)"
-                :class="[
-                  'p-4 border rounded-lg cursor-pointer transition-all',
-                  selectedProfile?.name === profile.name
-                    ? 'border-blue-500 bg-blue-50 ring-2 ring-blue-500'
-                    : 'border-gray-200 hover:border-blue-300 hover:bg-gray-50'
-                ]"
-              >
-                <div class="flex justify-between items-start">
-                  <div class="text-start">
-                    <h3 class="font-medium text-gray-900">{{ profile.name }}</h3>
-                    <p class="text-sm text-gray-500 mt-1">{{ profile.company }}</p>
-                  </div>
-                  <span class="text-xs text-gray-500 bg-gray-100 px-2 py-1 rounded">
-                    {{ profile.currency }}
-                  </span>
-                </div>
-              </div>
-            </div>
-            <div v-else class="text-center py-8 text-gray-500">
-              <p>{{ __('No POS Profiles available. Please contact your administrator.') }}</p>
-            </div>
-          </div>
+	<WaDialog
+		:model-value="open && !showClosingDialog"
+		:title="step === 3 ? __('The shift is open') : __('Open Shift')"
+		:dismissable="!createShiftResource.loading"
+		class="shopen"
+		@close="closeDialog('cancelled')"
+		@keydown="onKeydown"
+	>
+		<!-- Existing shift: resume, or close it and open a new one -->
+		<div v-if="step === 3" class="shopen__body">
+			<p class="shopen__lead">{{ __('You can go on selling, or close it and open a new one.') }}</p>
+			<dl v-if="existingShift" class="shift-dl">
+				<div>
+					<dt>{{ __('POS Profile') }}</dt>
+					<dd>{{ existingShift.pos_profile?.name }}</dd>
+				</div>
+				<div>
+					<dt>{{ __('Opened at') }}</dt>
+					<dd><bdi class="num">{{ formatDateTime(existingShift.pos_opening_shift?.period_start_date) }}</bdi></dd>
+				</div>
+			</dl>
+		</div>
 
-          <div v-if="profilesResource.error" class="rounded-md bg-red-50 p-4">
-            <p class="text-sm text-red-800">{{ profilesResource.error }}</p>
-          </div>
-        </div>
+		<p v-else-if="busy" class="desk-wait" role="status">{{ __('Loading...') }}</p>
 
-        <!-- Step 2: Enter Opening Balances -->
-        <div v-if="step === 2" class="flex flex-col gap-4">
-          <div class="mb-4">
-            <div class="flex items-center justify-between">
-              <div class="text-start">
-                <h3 class="font-medium text-gray-900">{{ selectedProfile?.name }}</h3>
-                <p class="text-sm text-gray-500">{{ selectedProfile?.company }}</p>
-              </div>
-              <Button variant="subtle" @click="step = 1">{{ __('Change Profile') }}</Button>
-            </div>
-          </div>
+		<!-- Step 1: choose the profile (skipped when there is only one) -->
+		<div v-else-if="step === 1" class="shopen__body">
+			<p v-if="profilesResource.error" class="desk-alert desk-alert--dg" role="alert">
+				<WaIcon name="alert" /><span>{{ errorText(profilesResource.error) }}</span>
+			</p>
+			<p v-if="dialogDataResource.error" class="desk-alert desk-alert--dg" role="alert">
+				<WaIcon name="alert" /><span>{{ errorText(dialogDataResource.error) }}</span>
+			</p>
+			<template v-if="profiles.length">
+				<p class="shopen__lead">{{ __('Where will you sell?') }}</p>
+				<div class="shopen__list">
+					<button
+						v-for="(profile, index) in profiles"
+						:key="profile.name"
+						type="button"
+						class="shopen__p"
+						:data-autofocus="index === 0 || undefined"
+						@click="chooseProfile(profile)"
+					>
+						<WaIcon name="store" size="md" />
+						<span><b>{{ profile.name }}</b><small>{{ profile.company }}</small></span>
+						<span class="shopen__cur">{{ profile.currency }}</span>
+						<WaIcon name="chevronEnd" class="desk-fwd" />
+					</button>
+				</div>
+			</template>
+			<p v-else-if="!profilesResource.error" class="desk-wait">
+				{{ __('No POS Profiles available. Please contact your administrator.') }}
+			</p>
+		</div>
 
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-3 text-start">
-              {{ __('Opening Balance (Optional)') }}
-            </label>
+		<!-- Step 2: opening amounts -->
+		<div v-else class="shopen__body">
+			<div class="shopen__who">
+				<WaIcon name="store" size="md" />
+				<span><b>{{ selectedProfile?.name }}</b><small>{{ selectedProfile?.company }}</small></span>
+				<button v-if="profiles.length > 1" type="button" class="btn btn--sm" :disabled="createShiftResource.loading" @click="step = 1">
+					{{ __('Change') }}
+				</button>
+			</div>
 
-            <div v-if="dialogDataResource.loading" class="text-center py-4">
-              <div class="inline-block animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
-            </div>
+			<template v-if="methodRows.length">
+				<p class="shopen__lead">{{ __('How much is in the drawer now? Leave it empty if nothing.') }}</p>
+				<div class="shift-mt shift-mt--open" role="group" :aria-label="__('Opening balance')">
+					<label v-for="method in methodRows" :key="method.name" class="shift-mt__r">
+						<span class="shift-mt__m"><b>{{ method.mode_of_payment }}</b></span>
+						<span data-cl>
+							<input
+								v-model="openingBalances[method.mode_of_payment]"
+								class="shift-mt__in num"
+								type="number"
+								inputmode="decimal"
+								min="0"
+								step="0.01"
+								placeholder="0"
+								:disabled="createShiftResource.loading"
+								@keydown="onAmountKey"
+							/>
+						</span>
+					</label>
+					<div v-if="methodRows.length > 1" class="shift-mt__r shift-mt__t">
+						<span>{{ __('Total') }}</span>
+						<span class="num">{{ money(openingTotal) }}</span>
+					</div>
+				</div>
+			</template>
+			<p v-else class="desk-wait">{{ __('No payment methods configured for this POS Profile') }}</p>
 
-            <div v-else-if="paymentMethods.length > 0" class="flex flex-col gap-3">
-              <div
-                v-for="method in paymentMethods"
-                :key="method.name"
-                class="flex items-center gap-3 p-3 border rounded-lg"
-              >
-                <div class="flex-1 text-start">
-                  <label class="text-sm font-medium text-gray-700">
-                    {{ method.mode_of_payment }}
-                  </label>
-                </div>
-                <div class="w-32">
-                  <Input
-                    v-model="openingBalances[method.mode_of_payment]"
-                    type="number"
-                    placeholder="0.00"
-                    step="0.01"
-                    min="0"
-                  />
-                </div>
-              </div>
-            </div>
+			<p v-if="createShiftResource.error" class="desk-alert desk-alert--dg" role="alert">
+				<WaIcon name="alert" /><span>{{ errorText(createShiftResource.error) }}</span>
+			</p>
+		</div>
 
-            <div v-else class="text-center py-4 text-gray-500">
-              <p class="text-sm">{{ __('No payment methods configured for this POS Profile') }}</p>
-            </div>
-          </div>
+		<template #foot>
+			<template v-if="step === 3">
+				<button type="button" class="btn btn--lg" :disabled="closingExistingShift" @click="closeAndOpenNew">
+					{{ __('Close & Open New') }}
+				</button>
+				<button type="button" class="btn btn--pri btn--lg desk-main" data-autofocus @click="resumeShift">
+					<WaIcon name="check" /><span>{{ __('Go on selling') }}</span>
+				</button>
+			</template>
+			<template v-else>
+				<button type="button" class="btn btn--lg" :disabled="createShiftResource.loading" @click="closeDialog('cancelled')">
+					{{ __('Cancel') }}
+				</button>
+				<button
+					v-if="step === 2 && !busy"
+					ref="openButton"
+					type="button"
+					class="btn btn--pri btn--lg desk-main"
+					:disabled="createShiftResource.loading"
+					@click="openShift"
+				>
+					<WaIcon name="check" />
+					<span>{{ createShiftResource.loading ? __('Opening...') : __('Open Shift') }}</span>
+					<kbd class="kbd kbd--on-dark">Ctrl+Enter</kbd>
+				</button>
+			</template>
+		</template>
+	</WaDialog>
 
-          <div v-if="dialogDataResource.error" class="rounded-md bg-red-50 p-4">
-            <p class="text-sm text-red-800">{{ dialogDataResource.error }}</p>
-          </div>
-
-          <div v-if="createShiftResource.error" class="rounded-md bg-red-50 p-4">
-            <p class="text-sm text-red-800">{{ createShiftResource.error }}</p>
-          </div>
-        </div>
-
-        <!-- Step 3: Resume or Open New -->
-        <div v-if="step === 3" class="flex flex-col gap-4">
-          <div class="text-center">
-            <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-blue-100 mb-4">
-              <svg class="h-6 w-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-            <h3 class="text-lg font-medium text-gray-900 mb-2">{{ __('Existing Shift Found') }}</h3>
-            <p class="text-sm text-gray-500 mb-6">
-              {{ __('You have an open shift. Would you like to resume it or close it and open a new one?') }}
-            </p>
-
-            <div v-if="existingShift" class="bg-gray-50 rounded-lg p-4 mb-6">
-              <div class="text-sm text-gray-600">
-                  <TranslatedHTML
-                    :tag="'p'"
-                    :inner="__('&lt;strong&gt;POS Profile:&lt;/strong&gt; {0}', [existingShift.pos_profile?.name])"
-                  />
-                  <div class="h-2"></div>
-                  <TranslatedHTML
-                    :tag="'p'"
-                    :inner="__('&lt;strong&gt;Opened:&lt;/strong&gt; {0}', [formatDateTime(existingShift.pos_opening_shift?.period_start_date)])"
-                  />
-              </div>
-            </div>
-
-            <div class="flex gap-3 justify-center">
-              <Button variant="solid" theme="blue" @click="resumeShift">
-                {{ __('Resume Shift') }}
-              </Button>
-              <Button
-                variant="subtle"
-                theme="gray"
-                @click="closeAndOpenNew"
-                :disabled="closingExistingShift"
-              >
-                {{ __('Close & Open New') }}
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <template #actions>
-      <div class="flex justify-between w-full">
-        <Button v-if="step > 1 && step !== 3" variant="subtle" @click="step--">
-          {{ __('Back') }}
-        </Button>
-        <div v-else></div>
-
-        <div class="flex gap-2">
-          <Button variant="subtle" @click="closeDialog('cancelled')" :disabled="createShiftResource.loading">
-            {{ __('Cancel') }}
-          </Button>
-          <Button
-            v-if="step === 1"
-            variant="solid"
-            theme="blue"
-            @click="nextStep"
-            :disabled="!selectedProfile"
-          >
-            {{ __('Next') }}
-          </Button>
-          <Button
-            v-if="step === 2"
-            variant="solid"
-            theme="blue"
-            @click="openShift"
-            :loading="createShiftResource.loading"
-          >
-            {{ __('Open Shift') }}
-          </Button>
-        </div>
-      </div>
-    </template>
-  </Dialog>
-
-  <ShiftClosingDialog
-    v-if="existingShift"
-    v-model="showClosingDialog"
-    :opening-shift="existingShift?.pos_opening_shift?.name"
-    @shift-closed="handleExistingShiftClosed"
-  />
+	<ShiftClosingDialog
+		v-if="existingShift"
+		v-model="showClosingDialog"
+		:opening-shift="existingShift?.pos_opening_shift?.name"
+		@shift-closed="handleExistingShiftClosed"
+	/>
 </template>
 
 <script setup>
-import { Button, Dialog, Input } from "frappe-ui"
 import { createResource } from "frappe-ui"
-import { computed, ref, watch } from "vue"
+import { computed, nextTick, ref, watch } from "vue"
 import { useShift } from "../composables/useShift"
 import { useFormatters } from "../composables/useFormatters"
 import ShiftClosingDialog from "./ShiftClosingDialog.vue"
-import TranslatedHTML from "./common/TranslatedHTML.vue"
+import WaDialog from "./common/WaDialog.vue"
+import WaIcon from "./common/WaIcon.vue"
+import { useDisplay } from "../composables/useDisplay"
+import { formatCurrencyNumber } from "../utils/currency"
 
 const props = defineProps({
 	modelValue: Boolean,
@@ -212,6 +159,7 @@ const open = computed({
 const { createOpeningShift, getOpeningDialogData, checkOpeningShift } =
 	useShift()
 const { formatDateTime } = useFormatters()
+const { isMobile } = useDisplay()
 
 const step = ref(1)
 const selectedProfile = ref(null)
@@ -220,6 +168,8 @@ const existingShift = ref(null)
 const showClosingDialog = ref(false)
 const closingExistingShift = ref(false)
 const restartProfileName = ref(null)
+const starting = ref(false)
+const openButton = ref(null)
 
 // Get POS Profiles
 const profilesResource = createResource({
@@ -244,6 +194,57 @@ const paymentMethods = computed(() => {
 		(method) => method.parent === selectedProfile.value.name,
 	)
 })
+
+const profiles = computed(() => profilesResource.data || [])
+const busy = computed(
+	() => starting.value || profilesResource.loading || dialogDataResource.loading,
+)
+// Shown in the order of the POS Profile; the request keeps the order of paymentMethods
+const methodRows = computed(() =>
+	[...paymentMethods.value].sort((a, b) => (a.idx || 0) - (b.idx || 0)),
+)
+const openingTotal = computed(() =>
+	paymentMethods.value.reduce(
+		(sum, method) =>
+			sum + (Number.parseFloat(openingBalances.value[method.mode_of_payment]) || 0),
+		0,
+	),
+)
+
+function money(value) {
+	return formatCurrencyNumber(value).replace(/\.0+$/, "")
+}
+
+function errorText(error) {
+	return error?.messages?.[0] || error?.message || String(error)
+}
+
+async function focusFirstAmount() {
+	if (isMobile.value) return
+	await nextTick()
+	document.querySelector(".shopen .shift-mt__in")?.focus()
+}
+
+// Enter and the arrows walk through the amounts, then reach the open button
+function onAmountKey(event) {
+	if (event.ctrlKey || !["Enter", "ArrowDown", "ArrowUp"].includes(event.key)) return
+	event.preventDefault()
+	const inputs = [...document.querySelectorAll(".shopen .shift-mt__in")]
+	const next = inputs.indexOf(event.target) + (event.key === "ArrowUp" ? -1 : 1)
+	if (inputs[next]) {
+		inputs[next].focus()
+		inputs[next].select()
+	} else if (event.key === "Enter") {
+		openButton.value?.focus()
+	}
+}
+
+function onKeydown(event) {
+	if (event.key === "Enter" && event.ctrlKey && step.value === 2 && !createShiftResource.loading) {
+		event.preventDefault()
+		openShift()
+	}
+}
 
 // Watch dialog open state
 // Use { immediate: true } to ensure initDialog runs even when
@@ -273,6 +274,7 @@ async function initDialog() {
 	existingShift.value = null
 	openingBalances.value = {}
 	dialogDataResource.reset()
+	starting.value = true
 
 	try {
 		// Await profile fetch to ensure data is loaded before proceeding
@@ -283,11 +285,19 @@ async function initDialog() {
 		if (checkResult) {
 			existingShift.value = checkResult
 			step.value = 3
+		} else if (open.value && profiles.value.length === 1) {
+			// Only one place to sell: nothing to choose
+			await chooseProfile(profiles.value[0])
 		}
 	} catch (error) {
 		console.error("Error initializing shift dialog:", error)
 		// Error will be displayed via profilesResource.error in the UI
+	} finally {
+		starting.value = false
 	}
+	if (step.value === 2) return focusFirstAmount()
+	await nextTick()
+	document.querySelector(".shopen [data-autofocus]")?.focus({ preventScroll: true })
 }
 
 function resetDialog() {
@@ -302,6 +312,17 @@ function resetDialog() {
 
 function selectPosProfile(profile) {
 	selectedProfile.value = profile
+}
+
+async function chooseProfile(profile) {
+	selectPosProfile(profile)
+	try {
+		await nextStep()
+		focusFirstAmount()
+	} catch (error) {
+		// Shown from dialogDataResource.error
+		console.error("Error loading payment methods:", error)
+	}
 }
 
 async function nextStep() {
@@ -378,6 +399,7 @@ async function handleExistingShiftClosed() {
 			selectedProfile.value = matchedProfile
 			await dialogDataResource.fetch()
 			step.value = 2
+			focusFirstAmount()
 		}
 	}
 }

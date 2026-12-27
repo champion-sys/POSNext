@@ -1,251 +1,135 @@
 <template>
-	<Dialog v-model="show" :options="{ title: __('Offline Invoices'), size: 'xl' }">
-		<template #body-content>
-			<div class="flex flex-col gap-3 sm:flex flex-col gap-4">
-				<!-- Header Info -->
-				<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 sm:p-4 bg-orange-50 rounded-lg border border-orange-200">
-					<div class="flex items-center gap-2 sm:gap-3">
-						<svg class="w-5 h-5 sm:w-6 sm:h-6 text-orange-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-						</svg>
-						<div class="min-w-0">
-							<h3 class="font-semibold text-gray-900 text-sm sm:text-base">{{ __('{0} Pending Invoice(s)', [invoices.length]) }}</h3>
-							<p class="text-xs sm:text-sm text-gray-600 truncate">{{ __("These invoices will be submitted when you're back online") }}</p>
+	<Teleport to="body">
+		<div v-if="show" ref="page" class="pagex deskx docs" role="dialog" :aria-label="__('Offline Invoices')" tabindex="-1">
+			<header class="deskx__bar">
+				<button type="button" class="btn btn--ghost btn--icon" :aria-label="__('Back')" @click="show = false">
+					<WaIcon name="chevronEnd" class="desk-fwd desk-back" />
+				</button>
+				<div class="deskx__t"><h1>{{ __('Offline Invoices') }}</h1></div>
+			</header>
+
+			<div class="sy docs-sy">
+				<section class="sy-head">
+					<div class="sy-st" :class="`is-${state.tone}`" role="status">
+						<span class="sy-st__i"><WaIcon :name="state.icon" size="md" /></span>
+						<div class="sy-st__t"><b>{{ state.title }}</b><small>{{ state.hint }}</small></div>
+						<div v-if="!isOffline && invoices.length > 0" class="sy-head__acts">
+							<button type="button" class="btn btn--pri btn--lg" :disabled="isSyncing" @click="syncAll">
+								<WaIcon name="sync" :class="{ 'is-spin': isSyncing }" /><span>{{ isSyncing ? __('Sending...') : __('Send all now') }}</span>
+							</button>
 						</div>
 					</div>
-					<Button
-						v-if="!isOffline && invoices.length > 0"
-						@click="syncAll"
-						:loading="isSyncing"
-						variant="solid"
-						class="flex-shrink-0 whitespace-nowrap w-full sm:w-auto text-sm"
-					>
-						<template #prefix>
-							<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-							</svg>
-						</template>
-						{{ __('Sync All') }}
-					</Button>
-				</div>
+					<div v-if="invoices.length > 0" class="sy-kpis">
+						<div class="sy-kpi" :class="{ 'is-dg': failed.length }"><span>{{ __('Failed to send') }}</span><b class="num">{{ failed.length }}</b></div>
+						<div class="sy-kpi" :class="{ 'is-wn': invoices.length > failed.length }"><span>{{ __('Waiting') }}</span><b class="num">{{ invoices.length - failed.length }}</b></div>
+						<div class="sy-kpi"><span>{{ __('Total') }}</span><b class="num">{{ formatCurrency(totalAmount) }}</b></div>
+					</div>
+				</section>
 
-				<LoadingSpinner v-if="loading" :text="null" />
-
-				<!-- Empty State -->
-				<div v-else-if="invoices.length === 0" class="text-center py-12">
-					<svg class="w-16 h-16 mx-auto text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-					</svg>
-					<p class="mt-4 text-gray-500">{{ __('No pending offline invoices') }}</p>
-				</div>
-
-				<!-- Invoices List -->
-				<div v-else class="flex flex-col gap-2 sm:flex flex-col gap-3 max-h-[60vh] sm:max-h-96 overflow-y-auto">
-					<div
-						v-for="invoice in invoices"
-						:key="invoice.id"
-						class="border border-gray-200 rounded-lg p-3 sm:p-4 hover:bg-gray-50 transition-colors"
-					>
-						<div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-							<div class="flex-1 min-w-0">
-								<div class="flex flex-wrap items-center gap-2">
-									<h4 class="font-semibold text-gray-900 text-sm sm:text-base truncate">
-										{{ invoice.data.customer || __('Walk-in Customer') }}
-									</h4>
-									<span
-										v-if="invoice.retry_count > 0"
-										class="text-[10px] sm:text-xs px-2 py-0.5 sm:py-1 bg-red-100 text-red-700 rounded-full flex-shrink-0"
-									>
-										{{ __('{0} failed', [invoice.retry_count]) }}
+				<section class="sy-panel panel">
+					<div class="sy-body">
+						<LoadingSpinner v-if="loading" :text="null" />
+						<div v-else-if="invoices.length === 0" class="sy-empty">
+							<WaIcon name="tick" size="lg" /><b>{{ __('No pending offline invoices') }}</b>
+						</div>
+						<ul v-else class="docs-q">
+							<li v-for="invoice in sorted" :key="invoice.id" class="docs-q__r" :class="{ 'is-dg': invoice.retry_count > 0 }">
+								<button type="button" class="docs-q__main" :title="__('View Details')" @click="viewDetails(invoice)">
+									<span class="docs-q__who">
+										<b>{{ customerName(invoice) }}</b>
+										<small>{{ __('{0} items', [invoice.data.items?.length || 0]) }}<template v-if="invoice.data.payments?.length"> · {{ paymentsText(invoice) }}</template></small>
 									</span>
-									<span
-										v-if="invoice.data?.was_printed"
-										class="text-[10px] sm:text-xs px-2 py-0.5 sm:py-1 bg-amber-100 text-amber-800 rounded-full flex-shrink-0"
-										:title="__('Receipt was printed — customer may hold a physical copy')"
-									>
-										{{ __('Printed') }}
+									<span class="docs-q__at num">{{ formatDate(invoice.timestamp) }}</span>
+									<b class="docs-q__sum num">{{ formatCurrency(invoice.data.grand_total || 0) }}</b>
+									<span class="docs-q__tags">
+										<span v-if="invoice.data?.was_printed" class="badge badge--nf" :title="__('Receipt was printed — customer may hold a physical copy')"><WaIcon name="print" size="xs" />{{ __('Printed') }}</span>
+										<span v-if="invoice.retry_count > 0" class="badge badge--dg"><WaIcon name="alert" size="xs" />{{ __('Not sent') }}</span>
+										<span v-else class="badge badge--wn"><WaIcon name="clock" size="xs" />{{ __('Waiting') }}</span>
 									</span>
-								</div>
-								<div class="mt-2 flex flex-col gap-1 text-xs sm:text-sm text-gray-600">
-									<div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-										<span>{{ __('{0} items', [invoice.data.items?.length || 0]) }}</span>
-										<span class="font-semibold text-gray-900">
-											{{ formatCurrency(invoice.data.grand_total || 0) }}
-										</span>
-										<span class="text-[10px] sm:text-xs text-gray-500">
-											{{ formatDate(invoice.timestamp) }}
-										</span>
-									</div>
-									<div v-if="invoice.data.payments?.length > 0" class="flex flex-wrap items-center gap-2">
-										<span class="text-[10px] sm:text-xs text-gray-500">{{ __('Payments:') }}</span>
-										<span
-											v-for="(payment, idx) in invoice.data.payments"
-											:key="idx"
-											class="text-[10px] sm:text-xs px-2 py-0.5 bg-gray-100 rounded"
-										>
-											{{ payment.mode_of_payment }}: {{ formatCurrency(payment.amount) }}
-										</span>
-									</div>
-								</div>
-							</div>
-							<div class="flex items-center justify-end sm:justify-start gap-1 sm:gap-2">
-								<button
-									v-if="settingsStore.allowEditOfflineInvoice"
-									@click="editInvoice(invoice)"
-									:disabled="isSyncing || invoice.data?.was_printed"
-									class="p-1.5 sm:p-2 hover:bg-blue-50 rounded-lg transition-colors touch-manipulation disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-									:title="
-										invoice.data?.was_printed
-											? __('Printed invoices cannot be edited — use Return to issue a credit note')
-											: isSyncing
-												? __('Sync in progress — editing disabled')
-												: __('Edit Invoice')
-									"
-								>
-									<svg class="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
-									</svg>
 								</button>
-								<button
-									@click="viewDetails(invoice)"
-									class="p-1.5 sm:p-2 hover:bg-gray-100 rounded-lg transition-colors touch-manipulation"
-									:title="__('View Details')"
-								>
-									<svg class="w-4 h-4 sm:w-5 sm:h-5 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
-									</svg>
-								</button>
-								<button
-									@click="printInvoice(invoice)"
-									v-if="settingsStore.allowPrintOfflineInvoice && (settingsStore.allowPrintPreviousInvoices || (settingsStore.allowPrintLastInvoice && invoice.offline_id && invoice.offline_id === uiStore.lastInvoiceName))"
-									class="p-1.5 sm:p-2 hover:bg-green-50 rounded-lg transition-colors touch-manipulation"
-									:title="invoice.data?.was_printed ? __('Reprint receipt (already printed once)') : __('Print receipt')"
-								>
-									<svg class="w-4 h-4 sm:w-5 sm:h-5 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
-									</svg>
-								</button>
-								<button
-									v-if="settingsStore.allowDeleteOfflineInvoice"
-									@click="deleteInvoice(invoice)"
-									:disabled="isSyncing"
-									class="p-1.5 sm:p-2 hover:bg-red-50 rounded-lg transition-colors touch-manipulation disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
-									:title="isSyncing ? __('Sync in progress — deletion disabled') : __('Delete')"
-								>
-									<svg class="w-4 h-4 sm:w-5 sm:h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-									</svg>
-								</button>
-							</div>
-						</div>
+								<span class="docs-q__acts">
+									<button
+										v-if="settingsStore.allowEditOfflineInvoice"
+										type="button"
+										class="btn btn--sm"
+										:disabled="isSyncing || invoice.data?.was_printed"
+										:title="editTitle(invoice)"
+										@click="editInvoice(invoice)"
+									><WaIcon name="note" /><span>{{ __('Edit') }}</span></button>
+									<button
+										v-if="canPrint(invoice)"
+										type="button"
+										class="btn btn--sm btn--icon"
+										:title="invoice.data?.was_printed ? __('Reprint receipt (already printed once)') : __('Print receipt')"
+										:aria-label="__('Print receipt')"
+										@click="printInvoice(invoice)"
+									><WaIcon name="print" /></button>
+									<button
+										v-if="settingsStore.allowDeleteOfflineInvoice"
+										type="button"
+										class="btn btn--sm btn--icon btn--danger"
+										:disabled="isSyncing"
+										:title="isSyncing ? __('Sync in progress — deletion disabled') : __('Delete')"
+										:aria-label="__('Delete')"
+										@click="deleteInvoice(invoice)"
+									><WaIcon name="trash" /></button>
+								</span>
+								<p v-if="invoice.retry_count > 0" class="docs-q__why">{{ whyFailed(invoice) }}</p>
+							</li>
+						</ul>
 					</div>
-				</div>
+				</section>
 			</div>
-		</template>
-	</Dialog>
+		</div>
+	</Teleport>
 
-	<!-- Details Dialog -->
-	<Dialog v-model="showDetails" :options="{ title: __('Invoice Details'), size: 'lg' }">
-		<template #body-content>
-			<div v-if="selectedInvoice" class="flex flex-col gap-3 sm:flex flex-col gap-4">
-				<div class="bg-gray-50 p-3 sm:p-4 rounded-lg">
-					<h4 class="font-semibold text-gray-900 mb-2 text-sm sm:text-base">{{ __('Customer') }}</h4>
-					<p class="text-sm sm:text-base">{{ selectedInvoice.data.customer || __('Walk-in Customer') }}</p>
+	<!-- Details -->
+	<WaDialog v-model="showDetails" class="docs-dlg" :title="__('Invoice Details')">
+		<template v-if="selectedInvoice">
+			<dl class="docs-dl">
+				<div><dt>{{ __('Customer') }}</dt><dd>{{ customerName(selectedInvoice) }}</dd></div>
+				<div><dt>{{ __('Date & Time') }}</dt><dd class="num">{{ formatDate(selectedInvoice.timestamp) }}</dd></div>
+			</dl>
+			<dl class="docs-dl docs-dl--items">
+				<div v-for="(item, idx) in selectedInvoice.data.items" :key="idx">
+					<dt>{{ item.item_name || item.item_code }} × <span class="num">{{ item.quantity || item.qty }}</span></dt>
+					<dd class="num">{{ formatCurrency(item.amount || 0) }}</dd>
 				</div>
-
-				<div class="bg-gray-50 p-3 sm:p-4 rounded-lg">
-					<h4 class="font-semibold text-gray-900 mb-2 text-sm sm:text-base">{{ __('Items') }}</h4>
-					<div class="flex flex-col gap-2">
-						<div
-							v-for="(item, idx) in selectedInvoice.data.items"
-							:key="idx"
-							class="flex justify-between text-xs sm:text-sm gap-2"
-						>
-							<span class="truncate">{{ item.item_name || item.item_code }} × {{ item.quantity || item.qty }}</span>
-							<span class="font-semibold flex-shrink-0">{{ formatCurrency(item.amount || 0) }}</span>
-						</div>
-					</div>
-				</div>
-
-				<div class="bg-gray-50 p-3 sm:p-4 rounded-lg">
-					<div class="flex justify-between mb-1 text-xs sm:text-sm">
-						<span class="text-gray-600">{{ __('Subtotal') }}</span>
-						<span>{{ formatCurrency(selectedInvoice.data.total || 0) }}</span>
-					</div>
-					<div v-if="selectedInvoice.data.total_tax" class="flex justify-between mb-1 text-xs sm:text-sm">
-						<span class="text-gray-600">{{ __('Tax') }}</span>
-						<span>{{ formatCurrency(selectedInvoice.data.total_tax) }}</span>
-					</div>
-					<div v-if="selectedInvoice.data.total_discount" class="flex justify-between mb-1 text-xs sm:text-sm">
-						<span class="text-gray-600">{{ __('Discount') }}</span>
-						<span class="text-red-600">-{{ formatCurrency(selectedInvoice.data.total_discount) }}</span>
-					</div>
-					<div class="flex justify-between font-semibold text-base sm:text-lg pt-2 border-t">
-						<span>{{ __('Grand Total') }}</span>
-						<span>{{ formatCurrency(selectedInvoice.data.grand_total || 0) }}</span>
-					</div>
-				</div>
-
-				<div v-if="selectedInvoice.data.payments?.length > 0" class="bg-gray-50 p-3 sm:p-4 rounded-lg">
-					<h4 class="font-semibold text-gray-900 mb-2 text-sm sm:text-base">{{ __('Payments') }}</h4>
-					<div class="flex flex-col gap-1">
-						<div
-							v-for="(payment, idx) in selectedInvoice.data.payments"
-							:key="idx"
-							class="flex justify-between text-xs sm:text-sm"
-						>
-							<span>{{ payment.mode_of_payment }}</span>
-							<span class="font-semibold">{{ formatCurrency(payment.amount) }}</span>
-						</div>
-					</div>
-				</div>
-			</div>
+			</dl>
+			<dl class="docs-dl">
+				<div><dt>{{ __('Subtotal') }}</dt><dd class="num">{{ formatCurrency(selectedInvoice.data.total || 0) }}</dd></div>
+				<div v-if="selectedInvoice.data.total_tax"><dt>{{ __('Tax') }}</dt><dd class="num">{{ formatCurrency(selectedInvoice.data.total_tax) }}</dd></div>
+				<div v-if="selectedInvoice.data.total_discount"><dt>{{ __('Discount') }}</dt><dd class="num">-{{ formatCurrency(selectedInvoice.data.total_discount) }}</dd></div>
+				<div v-for="(payment, idx) in selectedInvoice.data.payments || []" :key="idx"><dt>{{ payment.mode_of_payment }}</dt><dd class="num">{{ formatCurrency(payment.amount) }}</dd></div>
+				<div class="docs-dl__sum"><dt>{{ __('Grand Total') }}</dt><dd class="num">{{ formatCurrency(selectedInvoice.data.grand_total || 0) }}</dd></div>
+			</dl>
 		</template>
-		<template #actions>
-			<Button variant="subtle" @click="showDetails = false" class="w-full sm:w-auto">{{ __('Close') }}</Button>
-		</template>
-	</Dialog>
+	</WaDialog>
 
-	<!-- Delete Confirmation Dialog -->
-	<Dialog v-model="showDeleteConfirm" :options="{ title: __('Delete Offline Invoice'), size: 'md' }">
-		<template #body-content>
-			<div v-if="invoiceToDelete" class="flex flex-col gap-3 sm:flex flex-col gap-4">
-				<div class="flex items-start gap-2 sm:gap-3">
-					<svg class="w-5 h-5 sm:w-6 sm:h-6 text-red-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
-					</svg>
-					<div class="min-w-0 flex-1">
-						<p class="text-gray-900 font-medium mb-2 text-sm sm:text-base">{{ __('Are you sure you want to delete this offline invoice?') }}</p>
-						<div class="bg-gray-50 rounded-lg p-2.5 sm:p-3 flex flex-col gap-1 text-xs sm:text-sm">
-							<div class="flex justify-between gap-2">
-								<span class="text-gray-600">{{ __('Customer:') }}</span>
-								<span class="font-semibold truncate">{{ invoiceToDelete.data.customer || __('Walk-in Customer') }}</span>
-							</div>
-							<div class="flex justify-between gap-2">
-								<span class="text-gray-600">{{ __('Amount:') }}</span>
-								<span class="font-semibold">{{ formatCurrency(invoiceToDelete.data.grand_total) }}</span>
-							</div>
-							<div class="flex justify-between gap-2">
-								<span class="text-gray-600">{{ __('Items:') }}</span>
-								<span class="font-semibold">{{ invoiceToDelete.data.items?.length || 0 }}</span>
-							</div>
-						</div>
-						<p class="text-red-600 text-xs sm:text-sm mt-3">{{ __('This action cannot be undone.') }}</p>
-					</div>
-				</div>
-			</div>
+	<!-- Delete confirmation: the sale exists only on this device -->
+	<WaDialog v-model="showDeleteConfirm" class="docs-exp" :title="__('Delete Offline Invoice')">
+		<template v-if="invoiceToDelete">
+			<p>{{ __('Are you sure you want to delete this offline invoice?') }}</p>
+			<dl class="docs-dl">
+				<div><dt>{{ __('Customer') }}</dt><dd>{{ customerName(invoiceToDelete) }}</dd></div>
+				<div><dt>{{ __('Items') }}</dt><dd class="num">{{ invoiceToDelete.data.items?.length || 0 }}</dd></div>
+				<div><dt>{{ __('Amount') }}</dt><dd class="num">{{ formatCurrency(invoiceToDelete.data.grand_total || 0) }}</dd></div>
+			</dl>
+			<p class="docs-dg">{{ __('This action cannot be undone.') }}</p>
 		</template>
-		<template #actions>
-			<Button variant="subtle" @click="showDeleteConfirm = false" class="w-full sm:w-auto">{{ __('Cancel') }}</Button>
-			<Button variant="solid" theme="red" @click="confirmDelete" class="w-full sm:w-auto">{{ __('Delete Invoice') }}</Button>
+		<template #foot>
+			<button type="button" class="btn docs-start" data-autofocus @click="showDeleteConfirm = false">{{ __('Cancel') }}</button>
+			<button type="button" class="btn btn--danger" @click="confirmDelete"><WaIcon name="trash" /><span>{{ __('Delete Invoice') }}</span></button>
 		</template>
-	</Dialog>
+	</WaDialog>
 </template>
 
 <script setup>
+import LoadingSpinner from "@/components/common/LoadingSpinner.vue"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
+import { canPrintInvoice, usePageLayer } from "@/components/invoices/docs"
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency"
-import { Button, Dialog } from "frappe-ui"
 import { computed, ref, watch } from "vue"
 import { usePOSSettingsStore } from "@/stores/posSettings"
 import { usePOSUIStore } from "@/stores/posUI"
@@ -295,6 +179,76 @@ const selectedInvoice = ref(null)
 const showDetails = ref(false)
 const showDeleteConfirm = ref(false)
 const invoiceToDelete = ref(null)
+const page = ref(null)
+
+usePageLayer(() => show.value, page, (event) => {
+	if (event.key !== "Escape") return
+	event.preventDefault()
+	show.value = false
+})
+
+const failed = computed(() => invoices.value.filter((invoice) => invoice.retry_count > 0))
+// Failed first: they need attention
+const sorted = computed(() => [...failed.value, ...invoices.value.filter((invoice) => !(invoice.retry_count > 0))])
+const totalAmount = computed(() => invoices.value.reduce((sum, invoice) => sum + (invoice.data.grand_total || 0), 0))
+
+/** The answer first: is everything sent, and what to do */
+const state = computed(() => {
+	const count = invoices.value.length
+	if (props.isOffline) {
+		return {
+			tone: "wn",
+			icon: "wifioff",
+			title: __("Offline: selling continues"),
+			hint: count
+				? __("{0} invoices are saved on this device and are sent when the internet is back", [count])
+				: __("New invoices are saved on this device and are sent when the internet is back"),
+		}
+	}
+	if (failed.value.length) {
+		return {
+			tone: "dg",
+			icon: "warn",
+			title: __("Not sent: {0}", [failed.value.length]),
+			hint: __("Press Send all now. If it fails again, tell your manager."),
+		}
+	}
+	if (count) {
+		return {
+			tone: "wn",
+			icon: "clock",
+			title: __("Waiting to be sent: {0}", [count]),
+			hint: __("Press Send all now to send them to the server."),
+		}
+	}
+	return { tone: "ok", icon: "tick", title: __("All invoices are sent"), hint: __("Nothing is waiting on this device") }
+})
+
+function customerName(invoice) {
+	const customer = invoice.data.customer
+	return invoice.data.customer_name || customer?.customer_name || customer?.name || customer || __("Walk-in Customer")
+}
+
+function paymentsText(invoice) {
+	return invoice.data.payments.map((p) => `${p.mode_of_payment} ${formatCurrency(p.amount)}`).join(" · ")
+}
+
+/** The server message is stored after the last automatic attempt */
+function whyFailed(invoice) {
+	const tries = __("{0} failed attempts", [invoice.retry_count])
+	// Some errors hold only the method name, which tells the cashier nothing
+	const reason = /^(pos_next|frappe)\./.test(invoice.error || "") ? "" : invoice.error
+	return reason ? `${reason} · ${tries}` : tries
+}
+
+function editTitle(invoice) {
+	if (invoice.data?.was_printed) return __("Printed invoices cannot be edited — use Return to issue a credit note")
+	return props.isSyncing ? __("Sync in progress — editing disabled") : __("Edit Invoice")
+}
+
+function canPrint(invoice) {
+	return settingsStore.allowPrintOfflineInvoice && canPrintInvoice(invoice.offline_id, settingsStore, uiStore)
+}
 
 // Load invoices when dialog opens
 watch(show, async (newVal) => {
@@ -306,6 +260,11 @@ watch(show, async (newVal) => {
 // Watch for prop changes (e.g., after delete or sync)
 watch(() => props.pendingInvoices, (newInvoices) => {
 	invoices.value = newInvoices
+})
+
+// A failed attempt changes the queue too: ask the parent for the new state
+watch(() => props.isSyncing, (syncing) => {
+	if (!syncing && show.value) emit("refresh")
 })
 
 async function loadInvoices() {
@@ -359,11 +318,7 @@ function printInvoice(invoice) {
 		showWarning(__("Printing of offline invoices is disabled in POS Settings"))
 		return
 	}
-	const isLastInvoice = invoice.offline_id && uiStore.lastInvoiceName && invoice.offline_id === uiStore.lastInvoiceName
-	const canPrint = settingsStore.allowPrintPreviousInvoices || 
-	                 (settingsStore.allowPrintLastInvoice && isLastInvoice)
-
-	if (!canPrint) {
+	if (!canPrintInvoice(invoice.offline_id, settingsStore, uiStore)) {
 		showWarning(__("Printing previous invoices is disabled in POS Settings"))
 		return
 	}

@@ -1,708 +1,291 @@
 <template>
-	<!-- Full Page Overlay -->
-	<Transition name="fade">
-		<div
-			v-if="show"
-			class="fixed inset-0 bg-black bg-opacity-50 z-[300]"
-			@click.self="handleClose"
-		>
-			<!-- Main Container -->
-			<div class="fixed inset-0 flex items-center justify-center p-4">
-				<div class="w-full h-full max-w-[95vw] max-h-[95vh] bg-white rounded-lg shadow-2xl overflow-hidden flex flex-col">
-					<!-- Header -->
-					<div class="flex items-center justify-between px-6 py-4 border-b">
-						<div class="flex items-center gap-3">
-							<FeatherIcon name="tag" class="w-5 h-5 text-gray-700" />
-							<div>
-								<h2 class="text-lg mb-1 font-semibold text-gray-900">{{ __('Promotion & Coupon Management') }}</h2>
-								<p class="text-sm text-gray-600">{{ __('Manage promotional schemes and coupons') }}</p>
-							</div>
-						</div>
-						<div class="flex items-center gap-2">
-							<Button
-								variant="ghost"
-								@click="handleClose"
-								icon="x"
-							>
-								<template #icon>
-									<FeatherIcon name="x" class="w-4 h-4" />
-								</template>
-							</Button>
-						</div>
+	<div
+		v-if="show"
+		ref="page"
+		class="pagex deskx docs pm"
+		role="dialog"
+		:aria-label="__('Promotion & Coupon Management')"
+		tabindex="-1"
+	>
+		<header class="deskx__bar">
+			<button type="button" class="btn btn--ghost btn--icon" :aria-label="__('Back')" @click="goBack">
+				<WaIcon name="chevronEnd" class="desk-fwd desk-back" />
+			</button>
+			<div class="deskx__t">
+				<h1>{{ __('Promotion & Coupon Management') }}</h1>
+			</div>
+		</header>
+
+		<nav class="sy-tabs docs-tabs pm-tabs" role="tablist" :aria-label="__('Tabs')">
+			<button type="button" role="tab" :aria-selected="activeTab === 'promotions'" @click="activeTab = 'promotions'">
+				<WaIcon name="tag" />{{ __('Promotional Schemes') }}
+			</button>
+			<button type="button" role="tab" :aria-selected="activeTab === 'coupons'" @click="activeTab = 'coupons'">
+				<WaIcon name="gift" />{{ __('Coupons') }}
+			</button>
+		</nav>
+
+		<div v-if="activeTab === 'promotions'" class="inv">
+			<section class="panel inv-list" :aria-label="__('Promotional Schemes')">
+				<div class="inv-tools">
+					<div class="docs-find">
+						<label class="field">
+							<WaIcon name="search" />
+							<input v-model="searchQuery" type="search" :placeholder="__('Search promotions...')" :aria-label="__('Search promotions...')" />
+						</label>
+						<button type="button" class="btn btn--icon" :disabled="loading" :aria-label="__('Refresh')" :title="__('Refresh')" @click="loadPromotions">
+							<WaIcon name="sync" :class="{ 'is-spin': loading }" />
+						</button>
 					</div>
-
-					<!-- Tabs -->
-					<div class="border-b bg-white px-6">
-						<div class="flex gap-1">
-							<button
-								@click="activeTab = 'promotions'"
-								:class="[
-									'px-4 py-3 text-sm font-medium border-b-2 transition-colors',
-									activeTab === 'promotions'
-										? 'text-blue-600 border-blue-600'
-										: 'text-gray-600 border-transparent hover:text-gray-900 hover:border-gray-300'
-								]"
-							>
-								<div class="flex items-center gap-2">
-									<FeatherIcon name="percent" class="w-4 h-4" />
-									<span>{{ __('Promotional Schemes') }}</span>
-								</div>
-							</button>
-							<button
-								@click="activeTab = 'coupons'"
-								:class="[
-									'px-4 py-3 text-sm font-medium border-b-2 transition-colors',
-									activeTab === 'coupons'
-										? 'text-blue-600 border-blue-600'
-										: 'text-gray-600 border-transparent hover:text-gray-900 hover:border-gray-300'
-								]"
-							>
-								<div class="flex items-center gap-2">
-									<FeatherIcon name="gift" class="w-4 h-4" />
-									<span>{{ __('Coupons') }}</span>
-								</div>
-							</button>
-						</div>
-					</div>
-
-					<!-- Content: Split Layout -->
-					<div class="flex-1 flex overflow-hidden">
-						<!-- PROMOTIONS TAB -->
-						<template v-if="activeTab === 'promotions'">
-						<!-- LEFT SIDE: Promotion List & Navigation -->
-						<div class="w-80 flex-shrink-0 border-e bg-gray-50 flex flex-col">
-							<!-- Search & Filter -->
-							<div class="p-4 bg-white border-b flex flex-col gap-3">
-								<FormControl
-									type="text"
-									v-model="searchQuery"
-									:placeholder="__('Search promotions...')"
-								>
-									<template #prefix>
-										<FeatherIcon name="search" class="w-4 h-4 text-gray-500" />
-									</template>
-								</FormControl>
-
-								<FormControl
-									type="select"
-									v-model="filterStatus"
-									:options="[
-										{ label: __('All Status'), value: 'all' },
-										{ label: __('Active Only'), value: 'active' },
-										{ label: __('Expired Only'), value: 'expired' },
-										{ label: __('Not Started'), value: 'not_started' },
-										{ label: __('Disabled Only'), value: 'disabled' }
-									]"
-								/>
-							</div>
-
-							<!-- Create New Button -->
-							<div class="p-4 bg-white border-b flex flex-col gap-2">
-								<Button
-									v-if="permissions.create"
-									@click="handleCreateNew"
-									variant="solid"
-									class="w-full"
-								>
-									<template #prefix>
-										<FeatherIcon name="plus-circle" class="w-4 h-4" />
-									</template>
-									{{ __('Create New Promotion') }}
-								</Button>
-								<!-- Permission Warning -->
-								<div v-else class="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg">
-									<div class="flex items-start gap-2">
-										<svg class="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
-											<path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
-										</svg>
-										<div class="flex-1">
-											<p class="text-xs font-medium text-amber-900">{{ __('Create permission required') }}</p>
-										</div>
-									</div>
-								</div>
-								<Button
-									@click="loadPromotions"
-									variant="outline"
-									class="w-full"
-									:loading="loading"
-								>
-									<template #prefix>
-										<FeatherIcon name="refresh-cw" class="w-4 h-4" />
-									</template>
-									{{ __('Refresh') }}
-								</Button>
-							</div>
-
-							<!-- Promotions List -->
-							<div class="flex-1 overflow-y-auto">
-								<!-- Loading State -->
-								<div v-if="loading && promotions.length === 0" class="flex items-center justify-center py-12">
-									<div class="text-center">
-										<LoadingIndicator class="w-6 h-6 mx-auto mb-2" />
-										<p class="text-sm text-gray-600">{{ __('Loading...') }}</p>
-									</div>
-								</div>
-
-								<!-- Empty State -->
-								<div v-else-if="filteredPromotions.length === 0" class="text-center py-12 px-4">
-									<div class="text-gray-400 mb-3">
-										<FeatherIcon name="inbox" class="w-12 h-12 mx-auto" />
-									</div>
-									<p class="text-sm text-gray-600">{{ __('No promotions found') }}</p>
-								</div>
-
-								<!-- Promotion Items -->
-								<div v-else class="p-2 flex flex-col gap-1">
-									<button
-										v-for="promotion in filteredPromotions"
-										:key="promotion.name"
-										@click="handleSelectPromotion(promotion)"
-										:class="[
-											'w-full text-start p-3 rounded-md transition-all',
-											selectedPromotion?.name === promotion.name
-												? 'bg-blue-50 ring-2 ring-blue-500 ring-inset'
-												: 'hover:bg-gray-100'
-										]"
-									>
-										<div class="flex items-start justify-between mb-2">
-											<div class="flex-1 min-w-0">
-												<div class="flex items-center gap-2">
-													<p :class="[
-														'text-sm font-medium truncate',
-														selectedPromotion?.name === promotion.name ? 'text-blue-900' : 'text-gray-900'
-													]">
-														{{ promotion.name }}
-													</p>
-													<Badge
-														v-if="promotion.source === 'Pricing Rule'"
-														variant="subtle"
-														theme="blue"
-														size="sm"
-													>
-														{{ __('Rule') }}
-													</Badge>
-													<Badge
-														v-else-if="promotion.source === 'Promotional Scheme'"
-														variant="subtle"
-														theme="purple"
-														size="sm"
-													>
-														{{ __('Scheme') }}
-													</Badge>
-												</div>
-												<p class="text-xs text-gray-500 mt-0.5">{{ __('{0} items', [promotion.items_count || 0]) }}</p>
-											</div>
-											<Badge
-												variant="subtle"
-												:theme="getStatusTheme(promotion.status)"
-												size="sm"
-											>
-												{{ promotion.status || __('Active') }}
-											</Badge>
-										</div>
-										<div class="flex items-center justify-between text-xs">
-											<Badge variant="subtle">
-												{{ translateApplyOn(promotion.apply_on) }}
-											</Badge>
-											<span class="text-gray-500">
-												{{ promotion.valid_upto ? formatDate(promotion.valid_upto) : __('No expiry') }}
-											</span>
-										</div>
-									</button>
-								</div>
-							</div>
-						</div>
-
-						<!-- RIGHT SIDE: Work Area -->
-						<div class="flex-1 overflow-y-auto bg-white">
-							<!-- Empty State: No Selection -->
-							<div v-if="!selectedPromotion && !isCreating" class="flex items-center justify-center h-full">
-								<div class="text-center px-8 max-w-md">
-									<div class="text-gray-300 mb-4">
-										<FeatherIcon name="tag" class="w-16 h-16 mx-auto" />
-									</div>
-									<h3 class="text-xl font-semibold text-gray-900 mb-2">{{ __('Select a Promotion') }}</h3>
-									<p class="text-sm text-gray-600 mb-6">{{ __('Choose a promotion from the list to view and edit, or create a new one to get started') }}</p>
-									<Button
-										v-if="permissions.create"
-										@click="handleCreateNew"
-										variant="solid"
-									>
-										<template #prefix>
-											<FeatherIcon name="plus" class="w-4 h-4" />
-										</template>
-										{{ __('Create New Promotion') }}
-									</Button>
-									<p v-else class="text-sm text-amber-600">
-										{{ __("You don't have permission to create promotions") }}
-									</p>
-								</div>
-							</div>
-
-							<!-- Create/Edit Form -->
-							<div v-else class="p-6">
-								<div class="max-w-5xl mx-auto">
-									<!-- Form Header -->
-									<div class="flex items-center justify-between mb-6 pb-4 border-b">
-										<div>
-											<div class="flex items-center gap-3">
-												<h3 class="text-xl font-semibold text-gray-900">
-													{{ isCreating ? __('Create New Promotion') : __('Edit Promotion') }}
-												</h3>
-												<Badge
-													v-if="!isCreating && selectedPromotion?.source === 'Pricing Rule'"
-													variant="subtle"
-													theme="blue"
-													size="md"
-												>
-													{{ __('Pricing Rule') }}
-												</Badge>
-												<Badge
-													v-else-if="!isCreating && selectedPromotion?.source === 'Promotional Scheme'"
-													variant="subtle"
-													theme="purple"
-													size="md"
-												>
-													{{ __('Promotional Scheme') }}
-												</Badge>
-											</div>
-											<p class="text-sm text-gray-600 mt-1">
-												<span v-if="isCreating">
-													{{ __('Fill in the details to create a new promotional scheme') }}
-												</span>
-												<span v-else-if="isPricingRule">
-													{{ __('View pricing rule details (read-only)') }}
-												</span>
-												<span v-else>
-													{{ __('Update the promotion details below') }}
-												</span>
-											</p>
-										</div>
-										<div class="flex items-center gap-2">
-											<!-- Show info badge for read-only Pricing Rules -->
-											<div v-if="isPricingRule" class="flex items-center gap-2 px-3 py-1 bg-blue-50 rounded-lg">
-												<FeatherIcon name="info" class="w-4 h-4 text-blue-600" />
-												<span class="text-xs text-blue-700 font-medium">{{ __('Read-only: Edit in Back Office') }}</span>
-											</div>
-
-											<Button
-												v-if="!isCreating && !isPricingRule && permissions.delete"
-												@click="handleDelete(selectedPromotion)"
-												variant="ghost"
-												theme="red"
-											>
-												<template #prefix>
-													<FeatherIcon name="trash-2" class="w-4 h-4" />
-												</template>
-												{{ __('Delete') }}
-											</Button>
-											<Button
-												v-if="!isCreating && !isPricingRule && permissions.write"
-												@click="handleToggle(selectedPromotion)"
-												variant="outline"
-												:theme="selectedPromotion.disable ? 'green' : 'orange'"
-											>
-												<template #prefix>
-													<FeatherIcon :name="selectedPromotion.disable ? 'check-circle' : 'x-circle'" class="w-4 h-4" />
-												</template>
-												{{ selectedPromotion.disable ? __('Enable') : __('Disable') }}
-											</Button>
-											<div v-if="!isPricingRule && (permissions.write || permissions.delete)" class="w-px h-6 bg-gray-200"></div>
-											<Button
-												@click="handleCancel"
-												variant="ghost"
-											>
-												{{ isPricingRule ? __('Close') : __('Cancel') }}
-											</Button>
-											<Button
-												v-if="!isPricingRule && (isCreating ? permissions.create : permissions.write)"
-												@click="handleSubmit"
-												:loading="loading"
-												variant="solid"
-											>
-												<template #prefix>
-													<FeatherIcon :name="isCreating ? 'plus' : 'save'" class="w-4 h-4" />
-												</template>
-												{{ isCreating ? __('Create') : __('Update') }}
-											</Button>
-										</div>
-									</div>
-
-									<!-- Form Content -->
-									<div class="flex flex-col gap-6">
-										<!-- Basic Information Card -->
-										<Card>
-											<div class="p-5">
-												<div class="flex items-center gap-2 mb-4">
-													<FeatherIcon name="info" class="w-4 h-4 text-blue-600" />
-													<h4 class="text-sm font-semibold text-gray-900">{{ __('Basic Information') }}</h4>
-												</div>
-												<div class="grid grid-cols-3 gap-4">
-													<div class="col-span-3">
-														<FormControl
-															type="text"
-															:label="__('Promotion Name')"
-															v-model="form.name"
-															:disabled="!isCreating"
-															:placeholder="__('e.g., Summer Sale 2025')"
-															required
-														/>
-													</div>
-
-													<FormControl
-														type="date"
-														:label="__('Valid From')"
-														v-model="form.valid_from"
-														:disabled="isPricingRule"
-													/>
-
-													<FormControl
-														type="date"
-														:label="__('Valid Until')"
-														v-model="form.valid_upto"
-														:disabled="isPricingRule"
-													/>
-
-													<div>
-														<label class="block text-sm font-medium text-gray-700 mb-1.5 text-start">
-															{{ __('Apply On') }} <span class="text-red-500">*</span>
-														</label>
-														<SelectInput
-															v-model="form.apply_on"
-															:disabled="!isCreating || isPricingRule"
-															:options="applyOnOptions"
-															:placeholder="__('Select option')"
-														/>
-													</div>
-												</div>
-											</div>
-										</Card>
-
-										<!-- Item Selection Card -->
-										<Card v-if="form.apply_on !== 'Transaction'">
-											<div class="p-5">
-												<div class="flex items-center gap-2 mb-4">
-													<FeatherIcon name="list" class="w-4 h-4 text-green-600" />
-													<h4 class="text-sm font-semibold text-gray-900">{{ __('Select {0}', [translateApplyOn(form.apply_on)]) }}</h4>
-													<Badge variant="subtle" theme="red" size="sm">{{ __('Required') }}</Badge>
-												</div>
-
-												<!-- Item Code Selection -->
-												<div v-if="form.apply_on === 'Item Code'" class="flex flex-col gap-3">
-													<SelectInput
-														v-model="selectedItemCode"
-														:disabled="!isCreating"
-														@change="addItemByCode"
-														:options="itemCodeOptions"
-														:placeholder="__('Select Item')"
-														:searchable="true"
-														:searchPlaceholder="__('Search by name or code...')"
-														:noResultsText="__('No items found')"
-														:maxDisplayed="30"
-													/>
-
-													<!-- Selected Items -->
-													<div v-if="form.items.length > 0" class="flex flex-wrap gap-2 items-center">
-														<Badge
-															v-for="(item, index) in form.items"
-															:key="index"
-															variant="subtle"
-															theme="blue"
-														>
-															{{ item.item_name || item.item_code }}
-															<button
-																@click="removeItem(index)"
-																class="ms-1 hover:text-blue-900"
-															>
-																×
-															</button>
-														</Badge>
-														<button
-															v-if="form.items.length > 1 && isCreating"
-															@click="clearAllItems"
-															class="text-xs text-red-600 hover:text-red-800 hover:underline"
-														>
-															{{ __('Clear All') }}
-														</button>
-													</div>
-												</div>
-
-												<!-- Item Group Selection -->
-												<div v-else-if="form.apply_on === 'Item Group'" class="flex flex-col gap-3">
-													<SelectInput
-														v-model="selectedItemGroup"
-														:disabled="!isCreating"
-														@change="addItemGroup"
-														:options="itemGroupOptions"
-														:placeholder="__('Select Item Group')"
-													/>
-
-													<div v-if="form.items.length > 0" class="flex flex-wrap gap-2 items-center">
-														<Badge
-															v-for="(item, index) in form.items"
-															:key="index"
-															variant="subtle"
-															theme="green"
-														>
-															{{ item.item_group }}
-															<button
-																@click="removeItem(index)"
-																class="ms-1 hover:text-green-900"
-															>
-																×
-															</button>
-														</Badge>
-														<button
-															v-if="form.items.length > 1 && isCreating"
-															@click="clearAllItems"
-															class="text-xs text-red-600 hover:text-red-800 hover:underline"
-														>
-															{{ __('Clear All') }}
-														</button>
-													</div>
-												</div>
-
-												<!-- Brand Selection -->
-												<div v-else-if="form.apply_on === 'Brand'" class="flex flex-col gap-3">
-													<SelectInput
-														v-model="selectedBrand"
-														:disabled="!isCreating"
-														@change="addBrand"
-														:options="brandOptions"
-														:placeholder="__('Select Brand')"
-													/>
-
-													<div v-if="form.items.length > 0" class="flex flex-wrap gap-2 items-center">
-														<Badge
-															v-for="(item, index) in form.items"
-															:key="index"
-															variant="subtle"
-															theme="purple"
-														>
-															{{ item.brand }}
-															<button
-																@click="removeItem(index)"
-																class="ms-1 hover:text-purple-900"
-															>
-																×
-															</button>
-														</Badge>
-														<button
-															v-if="form.items.length > 1 && isCreating"
-															@click="clearAllItems"
-															class="text-xs text-red-600 hover:text-red-800 hover:underline"
-														>
-															{{ __('Clear All') }}
-														</button>
-													</div>
-												</div>
-											</div>
-										</Card>
-
-										<!-- Discount Details Card -->
-										<Card>
-											<div class="p-5">
-												<div class="flex items-center gap-2 mb-4">
-													<FeatherIcon name="percent" class="w-4 h-4 text-purple-600" />
-													<h4 class="text-sm font-semibold text-gray-900">{{ __('Discount Details') }}</h4>
-													<Badge variant="subtle" theme="red" size="sm">{{ __('Required') }}</Badge>
-												</div>
-
-												<div class="flex flex-col gap-4">
-													<!-- Discount Type Selection -->
-													<div>
-														<label class="block text-sm font-medium text-gray-700 mb-3 text-start">{{ __('Discount Type') }}</label>
-														<div class="grid grid-cols-3 gap-3">
-															<button
-																v-for="type in discountTypes"
-																:key="type.value"
-																@click="form.discount_type = type.value"
-																:disabled="!isCreating"
-																:class="[
-																	'p-3 border rounded-lg transition-all flex items-center justify-center gap-2',
-																	form.discount_type === type.value
-																		? 'border-blue-600 bg-blue-50 text-blue-900'
-																		: 'border-gray-300 hover:border-gray-400 text-gray-700',
-																	!isCreating ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-																]"
-															>
-																<FeatherIcon :name="type.icon" class="w-4 h-4" />
-																<span class="text-sm font-medium">{{ type.label }}</span>
-															</button>
-														</div>
-													</div>
-
-													<!-- Discount Values -->
-													<div class="grid grid-cols-3 gap-4">
-														<FormControl
-															v-if="form.discount_type !== 'free_item'"
-															type="number"
-															:label="form.discount_type === 'percentage' ? __('Discount (%)') : __('discount ({0})', [currency])"
-															v-model="form.discount_value"
-															placeholder="0"
-															:disabled="isPricingRule"
-															required
-														/>
-
-														<!-- Free Item Search -->
-														<div v-if="form.discount_type === 'free_item'" class="flex flex-col gap-2">
-															<label class="block text-sm font-medium text-gray-700 text-start">{{ __('Free Item') }}<span class="text-red-500"> *</span></label>
-
-															<!-- Search Input -->
-															<FormControl
-																v-if="!form.free_item"
-																type="text"
-																v-model="freeItemSearch"
-																:placeholder="__('Search item... (min 2 characters)')"
-															>
-																<template #prefix>
-																	<FeatherIcon name="search" class="w-4 h-4 text-gray-500" />
-																</template>
-															</FormControl>
-
-															<!-- Search Results -->
-															<div v-if="freeItemSearchResults.length > 0 && !form.free_item" class="border rounded-lg overflow-hidden">
-																<div class="max-h-40 overflow-y-auto divide-y">
-																	<button
-																		v-for="item in freeItemSearchResults"
-																		:key="item.item_code"
-																		@click="selectFreeItem(item)"
-																		type="button"
-																		class="w-full text-start px-4 py-2 hover:bg-gray-50 transition-colors"
-																	>
-																		<p class="text-sm font-medium text-gray-900">{{ item.item_name }}</p>
-																		<p class="text-xs text-gray-500">{{ item.item_code }}</p>
-																	</button>
-																</div>
-															</div>
-
-															<!-- Selected Free Item -->
-															<div v-if="form.free_item" class="flex items-center gap-2">
-																<Badge variant="subtle" theme="green" size="md">
-																	{{ form.free_item }}
-																	<button
-																		@click="form.free_item = ''"
-																		type="button"
-																		class="ms-2 hover:text-green-900"
-																	>
-																		×
-																	</button>
-																</Badge>
-															</div>
-														</div>
-
-														<FormControl
-															v-if="form.discount_type === 'free_item'"
-															type="number"
-															:label="__('Free Quantity')"
-															v-model="form.free_qty"
-															placeholder="1"
-															:disabled="isPricingRule"
-															required
-														/>
-
-														<FormControl
-															type="number"
-															:label="__('Minimum Quantity')"
-															v-model="form.min_qty"
-															placeholder="0"
-															:disabled="isPricingRule"
-														/>
-
-														<FormControl
-															type="number"
-															:label="__('Maximum Quantity')"
-															v-model="form.max_qty"
-															placeholder="0"
-															:disabled="isPricingRule"
-														/>
-
-														<FormControl
-															type="number"
-															:label="__('Minimum Amount ({0})', [currency])"
-															v-model="form.min_amt"
-															placeholder="0"
-															:disabled="isPricingRule"
-														/>
-
-														<FormControl
-															type="number"
-															:label="__('Maximum Amount ({0})', [currency])"
-															v-model="form.max_amt"
-															placeholder="0"
-															:disabled="isPricingRule"
-														/>
-													</div>
-												</div>
-											</div>
-										</Card>
-									</div>
-								</div>
-							</div>
-						</div>
-						</template>
-
-						<!-- COUPONS TAB -->
-						<CouponManagement
-							v-if="activeTab === 'coupons'"
-							:company="company"
-							:currency="currency"
-							:permissions="permissions"
-							@coupon-saved="handleCouponSaved"
-						/>
-					</div>
+					<SelectInput v-model="filterStatus" :options="statusOptions" :aria-label="__('Status')" />
+					<button v-if="permissions.create" type="button" class="btn btn--pri" @click="handleCreateNew">
+						<WaIcon name="plus" />{{ __('Create New Promotion') }}
+					</button>
+					<p v-else class="docs-note docs-note--wn"><WaIcon name="warn" />{{ __('Create permission required') }}</p>
 				</div>
 
-				<!-- Delete Confirmation Dialog -->
-				<Transition name="fade">
-					<div
-						v-if="showDeleteConfirm"
-						class="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[400]"
-						@click.self="cancelDelete"
+				<p v-if="loading && promotions.length === 0" class="docs-none" role="status">{{ __('Loading...') }}</p>
+				<p v-else-if="filteredPromotions.length === 0" class="docs-none">{{ __('No promotions found') }}</p>
+				<div v-else class="inv-rows">
+					<button
+						v-for="promotion in filteredPromotions"
+						:key="promotion.name"
+						type="button"
+						:class="['pm-row', { 'is-on': selectedPromotion?.name === promotion.name }]"
+						:aria-current="selectedPromotion?.name === promotion.name ? 'true' : undefined"
+						@click="handleSelectPromotion(promotion)"
 					>
-						<div class="bg-white rounded-lg shadow-2xl max-w-md w-full mx-4 p-6">
-							<div class="flex items-start gap-4">
-								<div class="flex-shrink-0">
-									<div class="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center">
-										<FeatherIcon name="alert-triangle" class="w-6 h-6 text-red-600" />
-									</div>
-								</div>
-								<div class="flex-1">
-									<h3 class="text-lg font-semibold text-gray-900 mb-2">{{ __('Delete Promotion') }}</h3>
-									<TranslatedHTML
-										:tag="'p'"
-										class="text-sm text-gray-600 mb-1"
-										:inner="__('Are you sure you want to delete &lt;strong&gt;&quot;{0}&quot;&lt;strong&gt;?', [promotionToDelete?.name])"
+						<span class="pm-row__t">
+							<b>{{ promotion.name }}</b>
+							<small>{{ translateApplyOn(promotion.apply_on) }} · {{ __('{0} items', [promotion.items_count || 0]) }}</small>
+						</span>
+						<span class="pm-row__e">
+							<span :class="['badge', 'sbg--xs', getStatusTheme(promotion.status)]">{{ __(promotion.status || 'Active') }}</span>
+							<small>
+								<template v-if="promotion.source">{{ promotion.source === 'Pricing Rule' ? __('Rule') : __('Scheme') }} · </template>
+								<span class="num">{{ promotion.valid_upto ? formatDate(promotion.valid_upto) : __('No expiry') }}</span>
+							</small>
+						</span>
+					</button>
+				</div>
+			</section>
+
+			<section class="panel inv-detail" :aria-label="detailTitle">
+				<div v-if="!selectedPromotion && !isCreating" class="inv-empty">
+					<WaIcon name="tag" size="lg" />
+					<b>{{ __('Select a Promotion') }}</b>
+					<p>
+						{{ permissions.create
+							? __('Choose a promotion from the list to view and edit, or create a new one to get started')
+							: __("You don't have permission to create promotions") }}
+					</p>
+				</div>
+
+				<template v-else>
+					<header class="pm-head">
+						<button type="button" class="btn btn--ghost btn--icon pm-back" :aria-label="__('Back')" @click="handleCancel">
+							<WaIcon name="chevronEnd" class="desk-fwd desk-back" />
+						</button>
+						<h2>{{ detailTitle }}</h2>
+						<span v-if="!isCreating && selectedPromotion?.source" class="badge badge--nf">
+							{{ isPricingRule ? __('Pricing Rule') : __('Promotional Scheme') }}
+						</span>
+					</header>
+
+					<form :id="formId" class="pm-form" @submit.prevent="handleSubmit">
+						<p v-if="isPricingRule" class="docs-note docs-note--nf">
+							<WaIcon name="info" />{{ __('Read-only: Edit in Back Office') }}
+						</p>
+
+						<fieldset class="pm-sec">
+							<legend>{{ __('Basic Information') }}</legend>
+							<div class="pm-grid">
+								<label class="lf pm-wide">
+									<span class="sd-l">{{ __('Promotion Name') }}<b class="py-req" aria-hidden="true">*</b></span>
+									<span class="field"><input v-model="form.name" type="text" :disabled="!isCreating" :placeholder="__('e.g., Summer Sale 2025')" /></span>
+								</label>
+								<label class="lf">
+									<span class="sd-l">{{ __('Valid From') }}</span>
+									<span class="field"><input v-model="form.valid_from" type="date" :disabled="isPricingRule" /></span>
+								</label>
+								<label class="lf">
+									<span class="sd-l">{{ __('Valid Until') }}</span>
+									<span class="field"><input v-model="form.valid_upto" type="date" :disabled="isPricingRule" /></span>
+								</label>
+								<div class="lf">
+									<span class="sd-l">{{ __('Apply On') }}<b class="py-req" aria-hidden="true">*</b></span>
+									<SelectInput
+										v-model="form.apply_on"
+										:disabled="!isCreating || isPricingRule"
+										:options="applyOnOptions"
+										:placeholder="__('Select option')"
+										:aria-label="__('Apply On')"
 									/>
-									<p class="text-sm text-gray-500">
-										{{ __('This will also delete all associated pricing rules. This action cannot be undone.') }}
-									</p>
 								</div>
 							</div>
-							<div class="flex justify-end gap-3 mt-6">
-								<Button
-									@click="cancelDelete"
-									variant="ghost"
-								>
-									{{ __('Cancel') }}
-								</Button>
-								<Button
-									@click="confirmDelete"
-									variant="solid"
-									theme="red"
-								>
-									<template #prefix>
-										<FeatherIcon name="trash-2" class="w-4 h-4" />
-									</template>
-									{{ __('Delete Promotion') }}
-								</Button>
+						</fieldset>
+
+						<fieldset v-if="form.apply_on !== 'Transaction'" class="pm-sec">
+							<legend>{{ __('Select {0}', [translateApplyOn(form.apply_on)]) }}<b class="py-req" aria-hidden="true">*</b></legend>
+							<template v-if="isCreating">
+								<SelectInput
+									v-if="form.apply_on === 'Item Code'"
+									v-model="selectedItemCode"
+									:options="itemCodeOptions"
+									:placeholder="__('Select Item')"
+									:aria-label="__('Select Item')"
+									:searchable="true"
+									:search-placeholder="__('Search by name or code...')"
+									:no-results-text="__('No items found')"
+									:max-displayed="30"
+									@change="addItemByCode"
+								/>
+								<SelectInput
+									v-else-if="form.apply_on === 'Item Group'"
+									v-model="selectedItemGroup"
+									:options="itemGroupOptions"
+									:placeholder="__('Select Item Group')"
+									:aria-label="__('Select Item Group')"
+									@change="addItemGroup"
+								/>
+								<SelectInput
+									v-else-if="form.apply_on === 'Brand'"
+									v-model="selectedBrand"
+									:options="brandOptions"
+									:placeholder="__('Select Brand')"
+									:aria-label="__('Select Brand')"
+									@change="addBrand"
+								/>
+							</template>
+							<div v-if="form.items.length > 0" class="pm-chips">
+								<span v-for="(item, index) in form.items" :key="index" class="py-chip">
+									{{ item.item_name || item.item_code || item.item_group || item.brand }}
+									<button v-if="isCreating" type="button" :aria-label="__('Remove')" @click="removeItem(index)"><WaIcon name="x" size="xs" /></button>
+								</span>
+								<button v-if="form.items.length > 1 && isCreating" type="button" class="btn btn--ghost btn--sm" @click="clearAllItems">
+									{{ __('Clear All') }}
+								</button>
 							</div>
-						</div>
-					</div>
-				</Transition>
-			</div>
+						</fieldset>
+
+						<fieldset class="pm-sec">
+							<legend>{{ __('Discount Details') }}<b class="py-req" aria-hidden="true">*</b></legend>
+							<div class="seg pm-seg" role="group" :aria-label="__('Discount Type')">
+								<button
+									v-for="type in discountTypes"
+									:key="type.value"
+									type="button"
+									:class="{ 'is-on': form.discount_type === type.value }"
+									:aria-pressed="form.discount_type === type.value"
+									:disabled="!isCreating"
+									@click="form.discount_type = type.value"
+								>
+									{{ type.label }}
+								</button>
+							</div>
+							<div class="pm-grid">
+								<label v-if="form.discount_type !== 'free_item'" class="lf">
+									<span class="sd-l">{{ form.discount_type === 'percentage' ? __('Discount (%)') : __('discount ({0})', [currency]) }}<b class="py-req" aria-hidden="true">*</b></span>
+									<span class="field"><input v-model="form.discount_value" class="num" type="number" inputmode="decimal" min="0" step="any" placeholder="0" :disabled="isPricingRule" /></span>
+								</label>
+								<template v-else>
+									<div class="lf pm-free">
+										<span class="sd-l">{{ __('Free Item') }}<b class="py-req" aria-hidden="true">*</b></span>
+										<span v-if="form.free_item" class="pm-chips">
+											<span class="py-chip">
+												{{ form.free_item }}
+												<button v-if="!isPricingRule" type="button" :aria-label="__('Remove')" @click="form.free_item = ''"><WaIcon name="x" size="xs" /></button>
+											</span>
+										</span>
+										<template v-else>
+											<span class="field">
+												<WaIcon name="search" />
+												<input
+													v-model="freeItemSearch"
+													type="text"
+													autocomplete="off"
+													:disabled="isPricingRule"
+													:placeholder="__('Search item... (min 2 characters)')"
+													:aria-label="__('Free Item')"
+													@keydown.enter.prevent
+												/>
+											</span>
+											<div v-if="freeItemSearchResults.length > 0" class="pm-hits">
+												<button v-for="item in freeItemSearchResults" :key="item.item_code" type="button" class="py-sp__opt" @click="selectFreeItem(item)">
+													<span>{{ item.item_name }}</span><small class="num">{{ item.item_code }}</small>
+												</button>
+											</div>
+										</template>
+									</div>
+									<label class="lf">
+										<span class="sd-l">{{ __('Free Quantity') }}<b class="py-req" aria-hidden="true">*</b></span>
+										<span class="field"><input v-model="form.free_qty" class="num" type="number" inputmode="decimal" min="0" step="any" placeholder="1" :disabled="isPricingRule" /></span>
+									</label>
+								</template>
+								<label class="lf">
+									<span class="sd-l">{{ __('Minimum Quantity') }}</span>
+									<span class="field"><input v-model="form.min_qty" class="num" type="number" inputmode="decimal" min="0" step="any" placeholder="0" :disabled="isPricingRule" /></span>
+								</label>
+								<label class="lf">
+									<span class="sd-l">{{ __('Maximum Quantity') }}</span>
+									<span class="field"><input v-model="form.max_qty" class="num" type="number" inputmode="decimal" min="0" step="any" placeholder="0" :disabled="isPricingRule" /></span>
+								</label>
+								<label class="lf">
+									<span class="sd-l">{{ __('Minimum Amount ({0})', [currency]) }}</span>
+									<span class="field"><input v-model="form.min_amt" class="num" type="number" inputmode="decimal" min="0" step="any" placeholder="0" :disabled="isPricingRule" /></span>
+								</label>
+								<label class="lf">
+									<span class="sd-l">{{ __('Maximum Amount ({0})', [currency]) }}</span>
+									<span class="field"><input v-model="form.max_amt" class="num" type="number" inputmode="decimal" min="0" step="any" placeholder="0" :disabled="isPricingRule" /></span>
+								</label>
+							</div>
+						</fieldset>
+					</form>
+
+					<footer class="inv-acts pm-acts">
+						<template v-if="!isCreating && !isPricingRule">
+							<button v-if="permissions.delete" type="button" class="btn btn--danger" @click="handleDelete(selectedPromotion)">
+								<WaIcon name="trash" />{{ __('Delete') }}
+							</button>
+							<button v-if="permissions.write" type="button" class="btn" @click="handleToggle(selectedPromotion)">
+								<WaIcon :name="isDisabled ? 'tick' : 'pause'" />{{ isDisabled ? __('Enable') : __('Disable') }}
+							</button>
+						</template>
+						<button type="button" class="btn docs-end" @click="handleCancel">{{ isPricingRule ? __('Close') : __('Cancel') }}</button>
+						<button
+							v-if="!isPricingRule && (isCreating ? permissions.create : permissions.write)"
+							type="submit"
+							:form="formId"
+							class="btn btn--pri"
+							:disabled="loading"
+						>
+							<WaIcon name="check" />{{ isCreating ? __('Create') : __('Update') }}
+						</button>
+					</footer>
+				</template>
+			</section>
 		</div>
-	</Transition>
+
+		<CouponManagement
+			v-if="activeTab === 'coupons'"
+			ref="couponsRef"
+			:company="company"
+			:currency="currency"
+			:permissions="permissions"
+			@coupon-saved="handleCouponSaved"
+		/>
+	</div>
+
+	<WaDialog v-model="showDeleteConfirm" :title="__('Delete Promotion')" class="py-confirm">
+		<p>{{ __('Delete "{0}"?', [promotionToDelete?.name]) }}</p>
+		<p class="panel__note">{{ __('This will also delete all associated pricing rules. This action cannot be undone.') }}</p>
+		<template #foot>
+			<button type="button" class="btn" data-autofocus @click="cancelDelete">{{ __('Cancel') }}</button>
+			<button type="button" class="btn btn--danger" :disabled="loading" @click="confirmDelete">
+				<WaIcon name="trash" />{{ __('Delete Promotion') }}
+			</button>
+		</template>
+	</WaDialog>
 </template>
 
 <script setup>
@@ -713,17 +296,11 @@ import { DEFAULT_CURRENCY, DEFAULT_LOCALE } from "@/utils/currency"
 import { __ } from "@/utils/translation"
 import CouponManagement from "./CouponManagement.vue"
 import SelectInput from "../common/SelectInput.vue"
-import {
-	Badge,
-	Button,
-	Card,
-	FormControl,
-	LoadingIndicator,
-	createResource,
-} from "frappe-ui"
-import { FeatherIcon } from "frappe-ui"
-import { computed, onMounted, ref, watch } from "vue"
-import TranslatedHTML from "../common/TranslatedHTML.vue"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
+import { usePageLayer } from "@/components/invoices/docs"
+import { createResource } from "frappe-ui"
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue"
 
 // Use shared toast
 const { showSuccess, showError, showWarning } = useToast()
@@ -759,6 +336,9 @@ const selectedPromotion = ref(null)
 const showDeleteConfirm = ref(false)
 const promotionToDelete = ref(null)
 const activeTab = ref("promotions") // Tab state: 'promotions' or 'coupons'
+const page = ref(null)
+const couponsRef = ref(null)
+const formId = "pos-promotion-form"
 
 // List view state
 const promotions = ref([])
@@ -793,15 +373,32 @@ const selectedBrand = ref("")
 
 // Discount types
 const discountTypes = [
-	{ value: "percentage", label: __("Percentage"), icon: "percent" },
-	{ value: "amount", label: __("Fixed Amount"), icon: "dollar-sign" },
-	{ value: "free_item", label: __("Free Item"), icon: "gift" },
+	{ value: "percentage", label: __("Percentage") },
+	{ value: "amount", label: __("Fixed Amount") },
+	{ value: "free_item", label: __("Free Item") },
 ]
+
+const statusOptions = computed(() => [
+	{ label: __("All Status"), value: "all" },
+	{ label: __("Active Only"), value: "active" },
+	{ label: __("Expired Only"), value: "expired" },
+	{ label: __("Not Started"), value: "not_started" },
+	{ label: __("Disabled Only"), value: "disabled" },
+])
 
 // Computed
 const isPricingRule = computed(() => {
 	return !isCreating.value && selectedPromotion.value?.source === "Pricing Rule"
 })
+
+const detailTitle = computed(() =>
+	isCreating.value ? __("Create New Promotion") : selectedPromotion.value?.name || __("Edit Promotion"),
+)
+
+// The list is reloaded after enable/disable; the open promotion follows it
+const isDisabled = computed(() =>
+	Boolean((promotions.value.find((p) => p.name === selectedPromotion.value?.name) || selectedPromotion.value)?.disable),
+)
 
 const filteredPromotions = computed(() => {
 	let filtered = promotions.value
@@ -1173,6 +770,33 @@ function handleClose() {
 	show.value = false
 }
 
+/** Back and Escape: from the form to the list, then out of the screen */
+function goBack() {
+	if (couponsRef.value?.goBack()) return
+	if (isCreating.value || selectedPromotion.value) handleCancel()
+	else handleClose()
+}
+
+usePageLayer(
+	() => show.value,
+	page,
+	(event) => {
+		if (event.key !== "Escape") return
+		event.preventDefault()
+		goBack()
+	},
+)
+
+// Phone: the form is a page of its own over the list (see pos-mobile.css)
+watch(
+	() => show.value && activeTab.value === "promotions" && (isCreating.value || Boolean(selectedPromotion.value)),
+	(open) => {
+		if (open) document.documentElement.dataset.page = "open"
+		else delete document.documentElement.dataset.page
+	},
+)
+onBeforeUnmount(() => delete document.documentElement.dataset.page)
+
 function handleCreateNew() {
 	resetForm()
 	isCreating.value = true
@@ -1400,15 +1024,15 @@ function formatDate(dateStr) {
 function getStatusTheme(status) {
 	switch (status) {
 		case "Active":
-			return "green"
+			return "badge--ok"
 		case "Expired":
-			return "red"
+			return "badge--dg"
 		case "Not Started":
-			return "orange"
+			return "badge--wn"
 		case "Disabled":
-			return "gray"
+			return "sbg--gray"
 		default:
-			return "gray"
+			return "sbg--gray"
 	}
 }
 
@@ -1422,16 +1046,3 @@ function handleCouponSaved(data) {
 	emit("promotion-saved", data)
 }
 </script>
-
-<style scoped>
-/* Fade transition for overlay */
-.fade-enter-active,
-.fade-leave-active {
-	transition: opacity 0.3s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-	opacity: 0;
-}
-</style>

@@ -1,6 +1,20 @@
 @import "./assets/Inter/inter.css";
 @import "frappe-ui/style.css";
 @import "@abdulrysr/saudi-riyal-new-symbol-font/style.css";
+@import "./styles/pos-base.css";
+@import "./styles/pos-shell.css";
+@import "./styles/pos-sale.css";
+@import "./styles/pos-invoices.css";
+@import "./styles/pos-shift.css";
+@import "./styles/pos-menu.css";
+@import "./styles/pos-narrow.css";
+@import "./styles/pos-mobile.css";
+@import "./styles/pos-x-app.css";
+@import "./styles/pos-x-items.css";
+@import "./styles/pos-x-cart.css";
+@import "./styles/pos-x-pay.css";
+@import "./styles/pos-x-docs.css";
+@import "./styles/pos-x-desk.css";
 
 /* CSS Custom Properties for consistent z-index layering */
 :root {
@@ -11,7 +25,7 @@
 
 /* Apply Saudi Riyal symbol font to body for currency support */
 body {
-	font-family: "SaudiRiyalSymbol", "Inter", sans-serif;
+	font-family: var(--font);
 }
 
 /* Ensure all text elements inherit the font stack with Saudi Riyal support */

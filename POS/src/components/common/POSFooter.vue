@@ -1,7 +1,7 @@
 <template>
-	<div v-if="isEnabled" ref="footerRoot" class="pos-footer-component" :style="footerStyle">
+	<div v-if="isEnabled" class="pos-footer-component" :style="footerStyle">
 		<div class="footer-content" dir="ltr">
-			<span class="footer-text">{{ footerText }}</span>
+			<span class="footer-text">{{ footerText }}&nbsp;</span>
 			<a :href="footerLink" target="_blank" rel="noopener noreferrer" class="footer-link">
 				{{ linkText }}
 			</a>
@@ -20,23 +20,13 @@ const footerLink = ref('https://nexus.brainwise.me')
 const isEnabled = ref(true)
 const config = ref({})
 
+// Colours and alignment come from the server; the height is the footer row of the page
+const JUSTIFY = { left: 'flex-start', right: 'flex-end' }
 const footerStyle = computed(() => ({
-	padding: config.value._s?.p || '12px 20px',
 	backgroundColor: config.value._s?.bg || '#f8f9fa',
 	borderTop: config.value._s?.bt || '1px solid #e0e0e0',
-	textAlign: config.value._s?.ta || 'center',
-	fontSize: config.value._s?.fs || '13px',
+	justifyContent: JUSTIFY[config.value._s?.ta] || 'center',
 	color: config.value._s?.c || '#6b7280',
-	zIndex: config.value._s?.z || 100,
-	userSelect: 'none',
-	WebkitUserSelect: 'none',
-	MozUserSelect: 'none',
-	msUserSelect: 'none',
-	position: 'fixed',
-	bottom: '0',
-	left: '0',
-	right: '0',
-	width: '100%'
 }))
 
 // Load branding configuration from backend
@@ -67,10 +57,3 @@ onMounted(async () => {
 	await loadBrandingConfig()
 })
 </script>
-
-<style scoped>
-/* Minimal scoped styles - main styles are injected dynamically */
-.pos-footer-component {
-	flex-shrink: 0;
-}
-</style>

@@ -1,105 +1,69 @@
 <template>
-	<div class="relative" ref="containerRef">
-		<!-- Trigger Button -->
+	<div class="sel" ref="containerRef">
 		<button
 			type="button"
 			ref="triggerRef"
-			@click="toggle"
-			@keydown.enter.prevent="toggle"
-			@keydown.space.prevent="toggle"
-			@keydown.escape="close"
-			@keydown.down.prevent="openAndFocusFirst"
+			:class="['field', 'sel__btn', { 'is-open': isOpen, 'is-empty': !selectedLabel }, selectClass]"
 			:disabled="disabled"
-			class="w-full h-7 border border-gray-100 rounded bg-gray-100 hover:border-gray-200 hover:bg-gray-200 px-2 pe-8 text-base text-start transition-colors focus:border-gray-500 focus:outline-none focus:bg-white focus:shadow-sm flex items-center"
-			:class="[selectClass, disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer']"
+			aria-haspopup="listbox"
+			:aria-expanded="isOpen"
+			v-bind="$attrs"
+			@click="toggle"
+			@keydown.escape="onEscape"
+			@keydown.down.prevent="openAndFocusFirst"
 		>
-			<span class="truncate" :class="selectedLabel ? 'text-gray-900' : 'text-gray-500'">{{ selectedLabel || placeholder }}</span>
+			<span class="sel__t">{{ selectedLabel || placeholder }}</span>
+			<WaIcon name="caret" />
 		</button>
 
-		<!-- Chevron Icon -->
-		<FeatherIcon
-			name="chevron-down"
-			class="absolute top-1/2 end-2 -translate-y-1/2 w-4 h-4 text-gray-600 pointer-events-none transition-transform"
-			:class="{ 'rotate-180': isOpen }"
-		/>
-
-		<!-- Dropdown Options - Teleported to body for proper overlay -->
+		<!-- In <body>, so a scrolling dialog cannot clip it -->
 		<Teleport to="body">
-			<Transition
-				enter-active-class="transition ease-out duration-100"
-				enter-from-class="opacity-0 scale-95"
-				enter-to-class="opacity-100 scale-100"
-				leave-active-class="transition ease-in duration-75"
-				leave-from-class="opacity-100 scale-100"
-				leave-to-class="opacity-0 scale-95"
+			<div
+				v-if="isOpen"
+				ref="dropdownRef"
+				class="pop pop--fixed"
+				:style="dropdownStyle"
 			>
-				<div
-					v-if="isOpen"
-					ref="dropdownRef"
-					class="fixed bg-white border border-gray-100 rounded-lg shadow-lg flex flex-col dropdown-z-index"
-					:style="dropdownStyle"
-					:class="searchable ? 'max-h-80' : 'max-h-60'"
-					role="listbox"
-				>
-					<!-- Search Input (when searchable) -->
-					<div v-if="searchable" class="p-2 border-b border-gray-100 sticky top-0 bg-white">
-						<div class="relative">
-							<FeatherIcon
-								name="search"
-								class="absolute start-2 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400"
-							/>
-							<input
-								ref="searchInputRef"
-								v-model="searchQuery"
-								type="text"
-								:placeholder="searchPlaceholder"
-								class="w-full h-8 ps-8 pe-2 text-sm border border-gray-200 rounded bg-gray-50 focus:outline-none focus:border-gray-400 focus:bg-white"
-								@keydown.escape="close"
-								@keydown.down.prevent="focusFirstOption"
-							/>
-						</div>
-					</div>
-
-					<!-- Options List -->
-					<div class="overflow-auto py-1.5 flex-1">
-						<div
-							v-if="filteredOptions.length === 0"
-							class="px-3 py-2 text-sm text-gray-500 text-center"
-						>
-							{{ noResultsText }}
-						</div>
-						<div
-							v-for="(option, index) in filteredOptions"
-							:key="option.value"
-							@click="selectOption(option)"
-							@keydown.enter.prevent="selectOption(option)"
-							@keydown.escape="close"
-							@keydown.down.prevent="focusNext(index)"
-							@keydown.up.prevent="focusPrev(index)"
-							:ref="el => optionRefs[index] = el"
-							tabindex="0"
-							role="option"
-							:aria-selected="option.value === modelValue"
-							class="px-2 py-1.5 text-base cursor-pointer text-start transition-colors focus:outline-none"
-							:class="option.value === modelValue
-								? 'bg-blue-50 text-blue-700'
-								: 'text-gray-800 hover:bg-gray-100 focus:bg-gray-100'"
-						>
-							<div v-if="option.subtitle" class="flex flex-col">
-								<span class="text-sm font-medium">{{ option.label }}</span>
-								<span class="text-xs text-gray-500">{{ option.subtitle }}</span>
-							</div>
-							<span v-else>{{ option.label }}</span>
-						</div>
-					</div>
+				<label v-if="searchable" class="field pop__q">
+					<WaIcon name="search" />
+					<input
+						ref="searchInputRef"
+						v-model="searchQuery"
+						type="text"
+						autocomplete="off"
+						:placeholder="searchPlaceholder"
+						:aria-label="searchPlaceholder"
+						@keydown.escape="onEscape"
+						@keydown.down.prevent="focusFirstOption"
+					/>
+				</label>
+				<div class="pop__list" role="listbox">
+					<p v-if="filteredOptions.length === 0" class="pop__none">{{ noResultsText }}</p>
+					<button
+						v-for="(option, index) in filteredOptions"
+						:key="option.value"
+						:ref="el => optionRefs[index] = el"
+						type="button"
+						role="option"
+						:class="['pop__i', { 'is-on': option.value === modelValue }]"
+						:aria-selected="option.value === modelValue"
+						@click="selectOption(option)"
+						@keydown.escape="onEscape"
+						@keydown.tab="close"
+						@keydown.down.prevent="focusNext(index)"
+						@keydown.up.prevent="focusPrev(index)"
+					>
+						<span class="pop__t">{{ option.label }}<small v-if="option.subtitle">{{ option.subtitle }}</small></span>
+						<WaIcon v-if="option.value === modelValue" name="tick" />
+					</button>
 				</div>
-			</Transition>
+			</div>
 		</Teleport>
 	</div>
 </template>
 
 <script setup>
-import { FeatherIcon } from "frappe-ui"
+import WaIcon from "@/components/common/WaIcon.vue"
 import { computed, ref, onMounted, onBeforeUnmount, nextTick, watch } from "vue"
 
 defineOptions({
@@ -153,7 +117,7 @@ const triggerRef = ref(null)
 const dropdownRef = ref(null)
 const searchInputRef = ref(null)
 const optionRefs = ref([])
-const dropdownPosition = ref({ top: 0, left: 0, width: 0 })
+const dropdownPosition = ref({ up: false, top: 0, bottom: 0, left: 0, width: 0, room: 320 })
 const searchQuery = ref("")
 
 const selectedLabel = computed(() => {
@@ -179,18 +143,27 @@ const filteredOptions = computed(() => {
 })
 
 const dropdownStyle = computed(() => ({
-	top: `${dropdownPosition.value.top}px`,
+	top: dropdownPosition.value.up ? "auto" : `${dropdownPosition.value.top}px`,
+	bottom: dropdownPosition.value.up ? `${dropdownPosition.value.bottom}px` : "auto",
 	left: `${dropdownPosition.value.left}px`,
 	width: `${dropdownPosition.value.width}px`,
+	maxHeight: `${dropdownPosition.value.room}px`,
 }))
 
+// Below the field, or above it when there is more room there
 function updateDropdownPosition() {
 	if (triggerRef.value) {
 		const rect = triggerRef.value.getBoundingClientRect()
+		const below = window.innerHeight - rect.bottom - 12
+		const above = rect.top - 12
+		const up = below < 200 && above > below
 		dropdownPosition.value = {
-			top: rect.bottom + 4, // 4px gap below the trigger
+			up,
+			top: rect.bottom + 4,
+			bottom: window.innerHeight - rect.top + 4,
 			left: rect.left,
 			width: rect.width,
+			room: Math.min(320, up ? above : below),
 		}
 	}
 }
@@ -216,6 +189,15 @@ function close() {
 	searchQuery.value = "" // Clear search on close
 }
 
+// Closes the list only, not the dialog the field sits in
+function onEscape(event) {
+	if (!isOpen.value) return
+	event.preventDefault()
+	event.stopPropagation()
+	close()
+	triggerRef.value?.focus()
+}
+
 function openAndFocusFirst() {
 	if (!isOpen.value) {
 		updateDropdownPosition()
@@ -232,6 +214,7 @@ function selectOption(option) {
 	emit("update:modelValue", option.value)
 	emit("change", option.value)
 	close()
+	triggerRef.value?.focus()
 }
 
 function focusFirstOption() {
@@ -321,10 +304,3 @@ onBeforeUnmount(() => {
 	removeScrollListeners()
 })
 </script>
-
-<style scoped>
-/* Use CSS custom property from index.css for consistent z-index layering */
-.dropdown-z-index {
-	z-index: var(--z-dropdown, 10000);
-}
-</style>

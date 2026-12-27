@@ -23,6 +23,7 @@ declare module 'vue' {
     EditItemDialog: typeof import('./src/components/sale/EditItemDialog.vue')['default']
     InstallAppBadge: typeof import('./src/components/common/InstallAppBadge.vue')['default']
     InvoiceCart: typeof import('./src/components/sale/InvoiceCart.vue')['default']
+    InvoiceDetailBody: typeof import('./src/components/invoices/InvoiceDetailBody.vue')['default']
     InvoiceDetailDialog: typeof import('./src/components/invoices/InvoiceDetailDialog.vue')['default']
     InvoiceFilters: typeof import('./src/components/invoices/InvoiceFilters.vue')['default']
     InvoiceHistoryDialog: typeof import('./src/components/sale/InvoiceHistoryDialog.vue')['default']
@@ -58,7 +59,8 @@ declare module 'vue' {
     TableSelector: typeof import('./src/components/sale/TableSelector.vue')['default']
     Toast: typeof import('./src/components/common/Toast.vue')['default']
     TranslatedHTML: typeof import('./src/components/common/TranslatedHTML.vue')['default']
-    UserMenu: typeof import('./src/components/common/UserMenu.vue')['default']
+    WaDialog: typeof import('./src/components/common/WaDialog.vue')['default']
+    WaIcon: typeof import('./src/components/common/WaIcon.vue')['default']
     WarehouseAvailabilityDialog: typeof import('./src/components/sale/WarehouseAvailabilityDialog.vue')['default']
   }
 }

@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="pos-root">
     <router-view :key="translationVersion" />
     <Toast />
   </div>

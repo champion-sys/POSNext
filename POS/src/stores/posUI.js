@@ -1,9 +1,18 @@
 import { useDialog, useDialogState } from "@/composables/useDialogState"
 import { defineStore } from "pinia"
-import { computed, ref, watch } from "vue"
+import { ref } from "vue"
 
-const LEFT_PANEL_MIN = 320
-const RIGHT_PANEL_MIN = 360
+/** Cart width in % of the sale screen, chosen with the splitter on this device */
+const CART_SPLIT_KEY = "pos.split"
+
+function readCartSplit() {
+	try {
+		const value = Number.parseFloat(localStorage.getItem(CART_SPLIT_KEY))
+		return value > 0 && value < 100 ? value : null
+	} catch {
+		return null
+	}
+}
 
 export const usePOSUIStore = defineStore("posUI", () => {
 	// Loading state
@@ -45,46 +54,19 @@ export const usePOSUIStore = defineStore("posUI", () => {
 	const lastInvoiceName = ref("")
 	const lastInvoiceTotal = ref(0)
 	const lastPaidAmount = ref(0)
+	const lastChangeAmount = ref(0)
 	/** Full receipt payload for invoices not yet on the server (offline queue) */
 	const lastOfflinePrintDoc = ref(null)
 
 	// Customer dialog state
 	const initialCustomerName = ref("")
 
-	// Mobile responsiveness
-	const mobileActiveTab = ref("items") // 'items' or 'cart'
-	const windowWidth = ref(
-		typeof window !== "undefined" ? window.innerWidth : 1024,
-	)
-
-	// Layout state
-	const leftPanelWidth = ref(
-		typeof window !== "undefined" && localStorage.getItem("pos_left_panel_width")
-			? Number(localStorage.getItem("pos_left_panel_width"))
-			: 800
-	)
-	const isResizing = ref(false)
-
-	watch(leftPanelWidth, (newVal) => {
-		if (typeof window !== "undefined" && newVal) {
-			localStorage.setItem("pos_left_panel_width", newVal)
-		}
-	})
-
-	// Computed
-	const isDesktop = computed(() => windowWidth.value >= 1024)
+	// null = the default width in pos-sale.css (about 30%)
+	const cartSplit = ref(readCartSplit())
 
 	// Actions
 	function setLoading(loading) {
 		isLoading.value = loading
-	}
-
-	function setWindowWidth(width) {
-		windowWidth.value = width
-	}
-
-	function setMobileTab(tab) {
-		mobileActiveTab.value = tab
 	}
 
 	function showError(
@@ -111,10 +93,11 @@ export const usePOSUIStore = defineStore("posUI", () => {
 		showErrorDialog.value = false
 	}
 
-	function showSuccess(invoiceName, total, paidAmount = null) {
+	function showSuccess(invoiceName, total, paidAmount = null, changeAmount = 0) {
 		lastInvoiceName.value = invoiceName
 		lastInvoiceTotal.value = total
 		lastPaidAmount.value = paidAmount !== null ? paidAmount : total
+		lastChangeAmount.value = changeAmount || 0
 		showSuccessDialog.value = true
 	}
 
@@ -130,39 +113,15 @@ export const usePOSUIStore = defineStore("posUI", () => {
 		initialCustomerName.value = name
 	}
 
-	// Layout actions
-	function clampLeftPanelWidth(width, containerWidth) {
-		const safeContainerWidth =
-			Number.isFinite(containerWidth) && containerWidth > 0
-				? containerWidth
-				: LEFT_PANEL_MIN + RIGHT_PANEL_MIN
-		const maxWidth = Math.max(
-			LEFT_PANEL_MIN,
-			safeContainerWidth - RIGHT_PANEL_MIN,
-		)
-		const clampedWidth = Math.min(Math.max(width, LEFT_PANEL_MIN), maxWidth)
-		return Number.isFinite(clampedWidth) ? clampedWidth : LEFT_PANEL_MIN
-	}
-
-	function setLeftPanelWidth(width, containerWidth = null) {
-		if (containerWidth !== null) {
-			const clamped = clampLeftPanelWidth(width, containerWidth)
-			leftPanelWidth.value = clamped
-		} else {
-			leftPanelWidth.value = width
-		}
-	}
-
-	function setResizing(resizing) {
-		isResizing.value = resizing
-	}
-
-	function updateLayoutBounds(containerWidth) {
-		if (containerWidth) {
-			leftPanelWidth.value = clampLeftPanelWidth(
-				leftPanelWidth.value,
-				containerWidth,
-			)
+	/** @param {number|null} percent null returns to the default; save=false while dragging */
+	function setCartSplit(percent, save = true) {
+		cartSplit.value = percent === null ? null : Math.min(100, Math.max(0, Number(percent.toFixed(2))))
+		if (!save) return
+		try {
+			if (cartSplit.value === null) localStorage.removeItem(CART_SPLIT_KEY)
+			else localStorage.setItem(CART_SPLIT_KEY, String(cartSplit.value))
+		} catch {
+			// Private mode: the width lasts until the page closes
 		}
 	}
 
@@ -222,30 +181,20 @@ export const usePOSUIStore = defineStore("posUI", () => {
 		lastInvoiceName,
 		lastInvoiceTotal,
 		lastPaidAmount,
+		lastChangeAmount,
 		lastOfflinePrintDoc,
 		initialCustomerName,
-		mobileActiveTab,
-		windowWidth,
-		leftPanelWidth,
-		isResizing,
-
-		// Computed
-		isDesktop,
+		cartSplit,
 
 		// Actions
 		setLoading,
-		setWindowWidth,
-		setMobileTab,
 		showError,
 		clearError,
 		showSuccess,
 		setLastOfflinePrintDoc,
 		clearLastOfflinePrintDoc,
 		setInitialCustomerName,
-		setLeftPanelWidth,
-		setResizing,
-		updateLayoutBounds,
-		clampLeftPanelWidth,
+		setCartSplit,
 		resetAllDialogs,
 	}
 })

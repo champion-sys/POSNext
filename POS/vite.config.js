@@ -75,7 +75,7 @@ export default defineConfig({
 				short_name: "POSNext",
 				description:
 					"Point of Sale system with real-time billing, stock management, and offline support",
-				theme_color: "#4F46E5",
+				theme_color: "#0B4F4A",
 				background_color: "#ffffff",
 				display: "standalone",
 				scope: "/assets/pos_next/pos/",

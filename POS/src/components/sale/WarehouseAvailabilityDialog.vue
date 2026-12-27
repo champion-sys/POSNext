@@ -1,488 +1,190 @@
 <template>
-	<Dialog v-model="show" :options="{ size: '3xl' }">
-		<template #body-title>
-			<h3 class="text-lg font-semibold text-gray-900">{{ __('Stock Lookup') }}</h3>
-		</template>
-		<template #body-content>
-			<!-- Initial Loading State - shown before any content is ready -->
-			<div v-if="!isReady && loading" class="flex flex-col items-center justify-center py-12">
-				<div class="text-center">
-					<div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto"></div>
-					<p class="mt-4 text-sm text-gray-500">{{ __('Loading stock information...') }}</p>
-				</div>
-				<button
-					@click="closeDialog"
-					class="mt-6 px-4 py-2 text-sm text-gray-600 hover:text-gray-800 hover:bg-gray-100 rounded-lg transition-colors"
-				>
-					{{ __('Cancel') }}
+	<WaDialog
+		v-model="show"
+		raw
+		class="pick pick--wide"
+		:class="{ 'pick--search': isSearchMode }"
+		:aria-label="__('Stock Lookup')"
+		@close="emit('close')"
+	>
+			<header class="ln2-head">
+				<span v-if="isSearchMode && selectedItemCode" class="ln2-pic">
+					<img v-if="selectedItemImage" :src="selectedItemImage" alt="" />
+					<WaIcon v-else name="image" size="lg" />
+				</span>
+				<span class="ln2-t">
+					<h2 class="dlg__title">{{ __('Stock Lookup') }}</h2>
+					<span>{{ isSearchMode && !selectedItemCode ? __('Search for items across warehouses') : displayItemName }}</span>
+				</span>
+				<button v-if="isSearchMode && selectedItemCode" type="button" class="btn" @click="clearSelectedItem">
+					<WaIcon name="search" />{{ __('Search Again') }}
 				</button>
-			</div>
+				<button type="button" class="btn btn--ghost btn--icon" :aria-label="__('Close')" @click="closeDialog"><WaIcon name="x" /></button>
+			</header>
 
-			<template v-else>
-			<!-- Subtitle -->
-			<div class="mb-4 -mt-2 text-start">
-				<p class="text-sm text-gray-500">
-					{{ isSearchMode && !selectedItemCode ? __('Search for items across warehouses') : displayItemName }}
-				</p>
-			</div>
-
-			<!-- Search Section (Search Mode) -->
-			<div v-if="isSearchMode" class="py-4 px-4 border-b border-gray-200 bg-gray-50 rounded-lg relative mb-4">
-				<div class="relative">
-					<!-- Search Icon / Loading Spinner -->
-					<div class="absolute inset-y-0 start-0 ps-3 flex items-center pointer-events-none">
-						<svg v-if="!searching" class="h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-						</svg>
-						<div v-else class="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-500"></div>
-					</div>
-					<!-- Search Input -->
+			<div class="dlg__body">
+				<!-- Search -->
+				<label v-if="isSearchMode && !selectedItemCode" class="field">
+					<WaIcon :name="searching ? 'sync' : 'search'" :class="{ 'is-spin': searching }" />
 					<input
 						ref="searchInputRef"
 						v-model="searchQuery"
+						data-autofocus
 						type="text"
-						:placeholder="__('Type to search items...')"
-						class="stock-search-input w-full ps-10 pe-10 py-3 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+						autocomplete="off"
+						:placeholder="__('Search by item name, code, or scan barcode')"
 						@input="handleSearchInput"
 						@keydown.enter.prevent="selectFirstResult"
 						@keydown.down.prevent="navigateResults(1)"
 						@keydown.up.prevent="navigateResults(-1)"
-						@keydown.escape="handleEscape"
+						@keydown.escape.stop.prevent="handleEscape"
 						@focus="showSearchResults = searchResults.length > 0 || searchQuery.length >= 1"
-						autocomplete="off"
 					/>
-					<!-- Clear Button -->
+					<button v-if="searchQuery" type="button" class="cmd__x" :aria-label="__('Clear search')" @click.prevent="clearSearch"><WaIcon name="x" /></button>
+				</label>
+
+				<div v-if="isSearchMode && !selectedItemCode && showSearchResults && searchResults.length > 0" ref="resultsRef" class="pick__rows">
 					<button
-						v-if="searchQuery"
-						@click="clearSearch"
-						class="absolute inset-y-0 end-0 pe-3 flex items-center"
-						:aria-label="__('Clear search')"
+						v-for="(item, index) in searchResults"
+						:key="item.item_code"
+						type="button"
+						class="pick__row"
+						:class="{ 'is-on': selectedResultIndex === index }"
+						@click="selectItem(item)"
+						@mouseenter="selectedResultIndex = index"
 					>
-						<svg class="h-5 w-5 text-gray-400 hover:text-gray-600 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-						</svg>
+						<span class="pick__pic">
+							<img v-if="item.image" :src="item.image" alt="" loading="lazy" />
+							<WaIcon v-else name="image" size="lg" />
+						</span>
+						<span class="pick__t">
+							<b><component :is="part.hit ? 'mark' : 'span'" v-for="(part, i) in matchParts(item.item_name, searchQuery)" :key="i">{{ part.text }}</component></b>
+							<small><component :is="part.hit ? 'mark' : 'span'" v-for="(part, i) in matchParts(item.item_code, searchQuery)" :key="i">{{ part.text }}</component></small>
+						</span>
+						<span class="pick__e">
+							<b class="num" :class="(item.actual_qty || 0) > 0 ? 't-ok' : 't-dg'">{{ Math.floor(item.actual_qty || 0) }} {{ item.stock_uom || __('Nos') }}</b>
+							<small v-if="item.rate" class="num">{{ formatPrice(item.rate) }}</small>
+						</span>
 					</button>
 				</div>
-
-				<!-- Search Hint -->
-				<div v-if="!searchQuery && !selectedItemCode" class="mt-2 flex items-center justify-start gap-2 text-xs text-gray-500">
-					<svg class="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-					</svg>
-					<span class="text-start">{{ __('Search by item name, code, or scan barcode') }}</span>
+				<div v-else-if="isSearchMode && !selectedItemCode && searchQuery.length >= 1 && !searching && searchResults.length === 0" class="pick__none" role="status">
+					<WaIcon name="search" size="lg" />
+					<b>{{ __('No items found for "{0}"', [searchQuery]) }}</b>
+					<span>{{ __('Try a different search term') }}</span>
+				</div>
+				<div v-else-if="isSearchMode && !selectedItemCode && !searchQuery" class="pick__none">
+					<WaIcon name="search" size="lg" />
+					<b>{{ __('Search for an item') }}</b>
+					<span>{{ __('Start typing to see suggestions') }}</span>
 				</div>
 
-				<!-- Search Results Dropdown -->
-				<div
-					v-if="showSearchResults && (searchResults.length > 0 || (searchQuery.length >= 1 && !searching))"
-					class="absolute start-4 end-4 z-20 mt-1 bg-white border border-gray-200 rounded-lg shadow-2xl max-h-72 overflow-y-auto"
+				<!-- Which variants to look up -->
+				<template v-if="showVariantSelection">
+					<div v-if="loadingVariants" class="pick__none" role="status">
+						<WaIcon name="sync" size="lg" class="is-spin" /><span>{{ __('Loading variants...') }}</span>
+					</div>
+					<template v-else-if="variants.length > 0">
+						<div class="pick__l">
+							<span>{{ __('Select Variants') }}</span>
+							<span>
+								<button type="button" class="pick__link" @click="selectAllVariants">{{ __('Select All') }}</button>
+								<button type="button" class="pick__link" @click="deselectAllVariants">{{ __('Deselect All') }}</button>
+							</span>
+						</div>
+						<div class="pick__rows">
+							<button
+								v-for="variant in variants"
+								:key="variant.item_code"
+								type="button"
+								class="pick__row"
+								:class="{ 'is-on': isVariantSelected(variant) }"
+								:aria-pressed="isVariantSelected(variant)"
+								@click="toggleVariantSelection(variant)"
+							>
+								<span class="pick__box"><WaIcon v-if="isVariantSelected(variant)" name="tick" /></span>
+								<span class="pick__pic">
+									<img v-if="variant.image" :src="variant.image" alt="" loading="lazy" />
+									<WaIcon v-else name="image" size="lg" />
+								</span>
+								<span class="pick__t">
+									<b>{{ variant.item_name }}</b>
+									<small>{{ [variant.item_code, ...Object.entries(variant.attributes || {}).map(([k, v]) => `${k}: ${v}`)].join(' · ') }}</small>
+								</span>
+							</button>
+						</div>
+					</template>
+					<div v-else class="pick__none"><b>{{ __('No variants found') }}</b></div>
+				</template>
+
+				<!-- Result -->
+				<div v-else-if="loading" class="pick__none" role="status">
+					<WaIcon name="sync" size="lg" class="is-spin" /><span>{{ __('Checking warehouse availability...') }}</span>
+				</div>
+				<div v-else-if="error" class="pick__none" role="alert">
+					<WaIcon name="warn" size="lg" />
+					<b>{{ error }}</b>
+					<button type="button" class="btn" @click="loadAvailability">{{ __('Try Again') }}</button>
+				</div>
+				<!-- Several variants: grouped by warehouse -->
+				<template v-else-if="warehouses.length > 0 && selectedVariants.length > 1">
+					<section v-for="(warehouseGroup, warehouseName) in groupedWarehouses" :key="warehouseName" class="pick__group">
+						<header>
+							<b>{{ warehouseGroup[0].warehouse_name }}</b>
+							<small>{{ warehouseGroup[0].company }} · {{ warehouseGroup.length }} {{ warehouseGroup.length === 1 ? __('variant') : __('variants') }}</small>
+						</header>
+						<div v-for="warehouse in warehouseGroup" :key="`${warehouse.warehouse}-${warehouse.item_code}`" class="pick__row pick__still">
+							<span class="pick__t"><b>{{ getVariantName(warehouse.item_code) }}</b><small>{{ warehouse.item_code }}</small></span>
+							<span class="pick__e">
+								<b class="num" :class="warehouse.available_qty > 0 ? 't-ok' : 't-dg'">{{ Math.floor(warehouse.available_qty) }} {{ getVariantUom(warehouse.item_code) }}</b>
+								<small v-if="warehouse.reserved_qty > 0" class="t-wn">{{ __('{0} reserved', [Math.floor(warehouse.reserved_qty)]) }}</small>
+								<small v-if="warehouse.actual_qty !== warehouse.available_qty">{{ __('Actual Stock') }}: <span class="num">{{ Math.floor(warehouse.actual_qty) }}</span></small>
+								<small v-if="warehouse.rate" class="num">{{ formatPrice(warehouse.rate) }}</small>
+							</span>
+						</div>
+					</section>
+				</template>
+				<div v-else-if="warehouses.length > 0" class="pick__rows">
+					<div v-for="warehouse in warehouses" :key="warehouse.warehouse" class="pick__row pick__still">
+						<span class="pick__t">
+							<b>{{ warehouse.warehouse_name }}</b>
+							<small>{{ warehouse.company }}<template v-if="warehouse.item_code && selectedVariants.length === 1"> · {{ getVariantName(warehouse.item_code) }}</template></small>
+						</span>
+						<span class="pick__e">
+							<b class="num" :class="warehouse.available_qty > 0 ? 't-ok' : 't-dg'">{{ Math.floor(warehouse.available_qty) }} {{ warehouse.item_code ? getVariantUom(warehouse.item_code) : displayUom }}</b>
+							<small v-if="selectedBarcodeUom && convertToBarcodeUom(warehouse.available_qty) !== null">≈ {{ Math.floor(convertToBarcodeUom(warehouse.available_qty) * 100) / 100 }} {{ selectedBarcodeUom }}</small>
+							<small v-if="warehouse.reserved_qty > 0" class="t-wn">{{ __('{0} reserved', [Math.floor(warehouse.reserved_qty)]) }}</small>
+							<small v-if="warehouse.actual_qty !== warehouse.available_qty">{{ __('Actual Stock') }}: <span class="num">{{ Math.floor(warehouse.actual_qty) }}</span></small>
+						</span>
+					</div>
+				</div>
+				<div v-else-if="isReady && (selectedItemCode || itemCode)" class="pick__none">
+					<WaIcon name="warn" size="lg" />
+					<b>{{ __('No stock available') }}</b>
+					<span>{{ __('This item is out of stock in all warehouses') }}</span>
+				</div>
+			</div>
+
+			<footer class="dlg__foot">
+				<span v-if="!showVariantSelection && (selectedItemCode || itemCode) && warehouses.length > 0" class="pick__sum">
+					<span>
+						{{ __('Total Available') }} <b class="num">{{ totalAvailable }}</b> {{ displayUom }}
+						<template v-if="warehouses.length > 1">{{ __('in {0} warehouses', [warehouses.length]) }}</template>
+						<template v-else>{{ __('in 1 warehouse') }}</template>
+					</span>
+					<span v-if="selectedBarcodeUom && convertToBarcodeUom(totalAvailable) !== null">≈ {{ Math.floor(convertToBarcodeUom(totalAvailable) * 100) / 100 }} {{ selectedBarcodeUom }}</span>
+				</span>
+				<button
+					v-if="showVariantSelection && variants.length > 0"
+					type="button"
+					class="btn btn--pri"
+					:disabled="selectedVariants.length === 0"
+					@click="confirmVariantSelection"
 				>
-					<!-- Results List -->
-					<div v-if="searchResults.length > 0">
-						<button
-							v-for="(item, index) in searchResults"
-							:key="item.item_code"
-							ref="resultRefs"
-							@click="selectItem(item)"
-							@mouseenter="selectedResultIndex = index"
-							:class="[
-								'w-full text-start px-4 py-3 flex items-center gap-3 border-b border-gray-100 last:border-0 transition-colors',
-								selectedResultIndex === index ? 'bg-blue-50' : 'hover:bg-gray-50'
-							]"
-						>
-							<!-- Item Image -->
-							<div class="w-10 h-10 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0">
-								<img
-									v-if="item.image"
-									:src="item.image"
-									:alt="item.item_name"
-									class="w-full h-full object-cover"
-								/>
-								<svg v-else class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
-								</svg>
-							</div>
-							<div class="flex-1 min-w-0 text-start">
-								<!-- Item Name with Highlighting -->
-								<p class="text-sm font-medium text-gray-900 truncate" v-html="highlightMatch(item.item_name, searchQuery)"></p>
-								<!-- Item Code with Highlighting -->
-								<p class="text-xs text-gray-500 truncate" v-html="highlightMatch(item.item_code, searchQuery)"></p>
-							</div>
-							<div class="text-end flex-shrink-0 flex flex-col items-end gap-1">
-								<!-- Stock Badge -->
-								<span :class="[
-									'inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium',
-									(item.actual_qty || 0) > 0 ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'
-								]">
-									{{ Math.floor(item.actual_qty || 0) }} {{ item.stock_uom || __('Nos') }}
-								</span>
-								<!-- Price if available -->
-								<span v-if="item.rate" class="text-xs text-gray-500">
-									{{ formatPrice(item.rate) }}
-								</span>
-							</div>
-						</button>
-					</div>
-
-					<!-- No Results -->
-					<div v-else-if="searchQuery.length >= 1 && !searching" class="px-4 py-6 text-center">
-						<svg class="mx-auto h-10 w-10 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-						</svg>
-						<p class="mt-2 text-sm text-gray-500">{{ __('No items found for "{0}"', [searchQuery]) }}</p>
-						<p class="mt-1 text-xs text-gray-400">{{ __('Try a different search term') }}</p>
-					</div>
-				</div>
-			</div>
-
-			<!-- Selected Item Header (Search Mode with item selected) -->
-			<div v-if="isSearchMode && selectedItemCode" class="py-2 px-3 bg-blue-50 border border-blue-200 rounded-lg mb-4">
-				<div class="flex items-center gap-2">
-					<!-- Item Image -->
-					<div class="w-8 h-8 bg-white rounded flex items-center justify-center overflow-hidden border border-blue-200 flex-shrink-0">
-						<img
-							v-if="selectedItemImage"
-							:src="selectedItemImage"
-							:alt="displayItemName"
-							class="w-full h-full object-cover"
-						/>
-						<svg v-else class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
-						</svg>
-					</div>
-					<!-- Item Info -->
-					<div class="flex-1 min-w-0 text-start">
-						<p class="text-sm font-medium text-gray-900 truncate">{{ displayItemName }}</p>
-						<p class="text-xs text-gray-500 truncate">{{ selectedItemCode }}</p>
-					</div>
-					<!-- Clear Button -->
-					<button
-						@click="clearSelectedItem"
-						class="p-1.5 text-gray-400 hover:text-gray-600 hover:bg-blue-100 rounded transition-colors flex-shrink-0"
-						:title="__('Search Again')"
-					>
-						<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-						</svg>
-					</button>
-				</div>
-			</div>
-
-			<!-- Variant Selection Section -->
-			<div v-if="showVariantSelection" class="mb-4 border border-gray-200 rounded-lg bg-gray-50">
-				<div class="p-4">
-					<div class="flex items-center justify-between mb-3">
-						<h4 class="text-sm font-semibold text-gray-900">{{ __('Select Variants') }}</h4>
-						<div class="flex gap-2">
-							<button
-								@click="selectAllVariants"
-								class="text-xs px-2 py-1 text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded transition-colors"
-							>
-								{{ __('Select All') }}
-							</button>
-							<button
-								@click="deselectAllVariants"
-								class="text-xs px-2 py-1 text-gray-600 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors"
-							>
-								{{ __('Deselect All') }}
-							</button>
-						</div>
-					</div>
-
-					<!-- Loading Variants -->
-					<div v-if="loadingVariants" class="flex items-center justify-center py-8">
-						<div class="text-center">
-							<div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mx-auto"></div>
-							<p class="mt-2 text-xs text-gray-500">{{ __('Loading variants...') }}</p>
-						</div>
-					</div>
-
-					<!-- Variants List -->
-					<div v-else-if="variants.length > 0" class="space-y-2 max-h-64 overflow-y-auto">
-						<button
-							v-for="variant in variants"
-							:key="variant.item_code"
-							@click="toggleVariantSelection(variant)"
-							:class="[
-								'w-full text-start p-3 rounded-lg border transition-all',
-								isVariantSelected(variant)
-									? 'bg-blue-50 border-blue-300 shadow-sm'
-									: 'bg-white border-gray-200 hover:border-blue-200 hover:bg-gray-50'
-							]"
-						>
-							<div class="flex items-center gap-3">
-								<!-- Checkbox -->
-								<div class="flex-shrink-0">
-									<div :class="[
-										'w-5 h-5 rounded border-2 flex items-center justify-center transition-colors',
-										isVariantSelected(variant)
-											? 'bg-blue-600 border-blue-600'
-											: 'bg-white border-gray-300'
-									]">
-										<svg v-if="isVariantSelected(variant)" class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/>
-										</svg>
-									</div>
-								</div>
-								
-								<!-- Variant Image -->
-								<div class="w-10 h-10 bg-gray-100 rounded flex items-center justify-center overflow-hidden flex-shrink-0">
-									<img
-										v-if="variant.image"
-										:src="variant.image"
-										:alt="variant.item_name"
-										class="w-full h-full object-cover"
-									/>
-									<svg v-else class="w-5 h-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
-									</svg>
-								</div>
-
-								<!-- Variant Info -->
-								<div class="flex-1 min-w-0">
-									<p class="text-sm font-medium text-gray-900 truncate">{{ variant.item_name }}</p>
-									<p class="text-xs text-gray-500 truncate">{{ variant.item_code }}</p>
-									<!-- Attributes -->
-									<div v-if="variant.attributes && Object.keys(variant.attributes).length > 0" class="mt-1 flex flex-wrap gap-1">
-										<span
-											v-for="(value, key) in variant.attributes"
-											:key="key"
-											class="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-gray-100 text-gray-700"
-										>
-											{{ key }}: {{ value }}
-										</span>
-									</div>
-								</div>
-							</div>
-						</button>
-					</div>
-
-					<!-- No Variants -->
-					<div v-else class="text-center py-6">
-						<p class="text-sm text-gray-500">{{ __('No variants found') }}</p>
-					</div>
-
-					<!-- Confirm Button -->
-					<div v-if="variants.length > 0" class="mt-4 pt-4 border-t border-gray-200">
-						<button
-							@click="confirmVariantSelection"
-							:disabled="selectedVariants.length === 0"
-							:class="[
-								'w-full px-4 py-2 rounded-lg font-medium transition-colors',
-								selectedVariants.length > 0
-									? 'bg-blue-600 text-white hover:bg-blue-700'
-									: 'bg-gray-300 text-gray-500 cursor-not-allowed'
-							]"
-						>
-							{{ __('Check Availability in All Wherehouses') }} ({{ selectedVariants.length }} {{ __('Selected') }})
-						</button>
-					</div>
-				</div>
-			</div>
-
-			<!-- Content -->
-			<div class="flex-1 overflow-y-auto">
-				<!-- Loading State (only show if not in variant selection) -->
-				<div v-if="loading && !showVariantSelection" class="flex items-center justify-center py-12">
-					<div class="text-center">
-						<div class="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto"></div>
-						<p class="mt-4 text-sm text-gray-500">{{ __('Checking warehouse availability...') }}</p>
-					</div>
-				</div>
-
-				<!-- Error State (only show if not in variant selection) -->
-				<div v-else-if="error && !showVariantSelection" class="flex items-center justify-center py-12">
-					<div class="text-center">
-						<svg class="mx-auto h-12 w-12 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
-						</svg>
-						<p class="mt-4 text-sm text-gray-700">{{ error }}</p>
-						<button
-							@click="loadAvailability"
-							class="mt-4 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-						>
-							{{ __('Try Again') }}
-						</button>
-					</div>
-				</div>
-
-				<!-- Prompt to Search (Search Mode, No Item Selected) -->
-				<div v-else-if="isSearchMode && !selectedItemCode && !showVariantSelection" class="flex items-center justify-center py-12">
-					<div class="text-center">
-						<svg class="mx-auto h-16 w-16 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-						</svg>
-						<p class="mt-4 text-base font-medium text-gray-700">{{ __('Search for an item') }}</p>
-						<p class="mt-2 text-sm text-gray-500">{{ __('Start typing to see suggestions') }}</p>
-						<div class="mt-4 flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-xs text-gray-400">
-							<span class="flex items-center gap-1">
-								<kbd class="px-1.5 py-0.5 bg-gray-100 rounded text-gray-600 font-mono">↑↓</kbd>
-								<span>{{ __('Navigate') }}</span>
-							</span>
-							<span class="flex items-center gap-1">
-								<kbd class="px-1.5 py-0.5 bg-gray-100 rounded text-gray-600 font-mono">{{ __('Enter') }}</kbd>
-								<span>{{ __('Select') }}</span>
-							</span>
-							<span class="flex items-center gap-1">
-								<kbd class="px-1.5 py-0.5 bg-gray-100 rounded text-gray-600 font-mono">{{ __('Esc') }}</kbd>
-								<span>{{ __('Clear') }}</span>
-							</span>
-						</div>
-					</div>
-				</div>
-
-				<!-- Warehouses List (only show if not in variant selection) -->
-				<div v-else-if="warehouses && warehouses.length > 0 && !showVariantSelection" class="flex flex-col gap-3">
-					<!-- Group by warehouse if multiple variants selected -->
-					<template v-if="selectedVariants.length > 1">
-						<!-- Group warehouses by warehouse name -->
-						<div
-							v-for="(warehouseGroup, warehouseName) in groupedWarehouses"
-							:key="warehouseName"
-							class="bg-gray-50 rounded-lg p-4 border border-gray-200 hover:border-blue-300 transition-colors"
-						>
-							<div class="flex items-center justify-between gap-4 mb-3 pb-3 border-b border-gray-200">
-								<div class="flex-1 min-w-0 text-start">
-									<h3 class="font-medium text-gray-900 truncate">{{ warehouseGroup[0].warehouse_name }}</h3>
-									<p class="text-sm text-gray-500 mt-0.5 truncate">{{ warehouseGroup[0].company }}</p>
-								</div>
-								<div class="text-end flex-shrink-0">
-									<div class="text-xs text-gray-500">
-										{{ warehouseGroup.length }} {{ warehouseGroup.length === 1 ? __('variant') : __('variants') }}
-									</div>
-								</div>
-							</div>
-							<!-- Variants in this warehouse -->
-							<div class="space-y-2">
-								<div
-									v-for="warehouse in warehouseGroup"
-									:key="`${warehouse.warehouse}-${warehouse.item_code}`"
-									class="bg-white rounded p-3 border border-gray-100"
-								>
-									<div class="flex items-center justify-between gap-4">
-										<div class="flex-1 min-w-0 text-start">
-											<p class="text-sm font-medium text-gray-900 truncate">
-												{{ getVariantName(warehouse.item_code) }}
-											</p>
-											<p class="text-xs text-gray-500 truncate">{{ warehouse.item_code }}</p>
-										</div>
-										<div class="text-end flex-shrink-0">
-											<div :class="[
-												'text-base font-bold',
-												warehouse.available_qty > 0 ? 'text-green-600' : 'text-red-500'
-											]">
-												{{ Math.floor(warehouse.available_qty) }} {{ getVariantUom(warehouse.item_code) }}
-											</div>
-											<div class="text-xs text-gray-500 mt-0.5">
-												<span v-if="warehouse.reserved_qty > 0" class="text-orange-600">
-													{{ __( '{0} reserved', [Math.floor(warehouse.reserved_qty)]) }}
-												</span>
-												<span v-if="warehouse.rate" class="text-gray-500">{{ formatPrice(warehouse.rate) }}</span>
-												<span v-else>{{ __('Available') }}</span>
-											</div>
-										</div>
-									</div>
-									<!-- Actual vs Available -->
-									<div v-if="warehouse.actual_qty !== warehouse.available_qty" class="mt-2 pt-2 border-t border-gray-100">
-										<div class="flex items-center justify-between text-xs text-gray-600">
-											<span class="text-start">{{ __('Actual Stock') }}</span>
-											<span class="font-medium text-end">{{ Math.floor(warehouse.actual_qty) }} {{ getVariantUom(warehouse.item_code) }}</span>
-										</div>
-									</div>
-								</div>
-							</div>
-						</div>
-					</template>
-					<!-- Single variant or no variants - show simple list -->
-					<template v-else>
-						<div
-							v-for="warehouse in warehouses"
-							:key="warehouse.warehouse"
-							class="bg-gray-50 rounded-lg p-4 border border-gray-200 hover:border-blue-300 transition-colors"
-						>
-							<div class="flex items-center justify-between gap-4">
-								<div class="flex-1 min-w-0 text-start">
-									<h3 class="font-medium text-gray-900 truncate">{{ warehouse.warehouse_name }}</h3>
-									<p class="text-sm text-gray-500 mt-0.5 truncate">{{ warehouse.company }}</p>
-									<!-- Show variant name if single variant selected -->
-									<p v-if="warehouse.item_code && selectedVariants.length === 1" class="text-xs text-blue-600 mt-1">
-										{{ getVariantName(warehouse.item_code) }}
-									</p>
-								</div>
-								<div class="text-end flex-shrink-0">
-									<div :class="[
-										'text-lg font-bold',
-										warehouse.available_qty > 0 ? 'text-green-600' : 'text-red-500'
-									]">
-										{{ Math.floor(warehouse.available_qty) }} {{ warehouse.item_code ? getVariantUom(warehouse.item_code) : displayUom }}
-									</div>
-									<!-- Converted quantity in barcode UOM if different -->
-									<div v-if="selectedBarcodeUom && convertToBarcodeUom(warehouse.available_qty) !== null" class="text-sm text-blue-600 font-medium">
-										≈ {{ Math.floor(convertToBarcodeUom(warehouse.available_qty) * 100) / 100 }} {{ selectedBarcodeUom }}
-									</div>
-									<div class="text-xs text-gray-500 mt-0.5">
-										<span v-if="warehouse.reserved_qty > 0" class="text-orange-600">
-											{{ __( '{0} reserved', [Math.floor(warehouse.reserved_qty)]) }}
-										</span>
-										<span v-else>{{ __('Available') }}</span>
-									</div>
-								</div>
-							</div>
-							<!-- Actual vs Available -->
-							<div v-if="warehouse.actual_qty !== warehouse.available_qty" class="mt-2 pt-2 border-t border-gray-200">
-								<div class="flex items-center justify-between text-xs text-gray-600">
-									<span class="text-start">{{ __('Actual Stock') }}</span>
-									<span class="font-medium text-end">{{ Math.floor(warehouse.actual_qty) }} {{ warehouse.item_code ? getVariantUom(warehouse.item_code) : displayUom }}</span>
-								</div>
-							</div>
-						</div>
-					</template>
-				</div>
-
-				<!-- No Stock State (only show if not in variant selection) -->
-				<div v-else-if="(selectedItemCode || itemCode) && !showVariantSelection" class="flex items-center justify-center py-12">
-					<div class="text-center">
-						<svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
-						</svg>
-						<p class="mt-4 text-sm text-gray-700 font-medium">{{ __('No stock available') }}</p>
-						<p class="mt-1 text-sm text-gray-500">{{ __('This item is out of stock in all warehouses') }}</p>
-					</div>
-				</div>
-			</div>
-			</template>
-
-			<!-- Footer -->
-			<div v-if="isReady" class="pt-4 mt-4 border-t border-gray-200">
-				<div class="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-					<div v-if="(selectedItemCode || itemCode) && warehouses.length > 0" class="text-sm text-gray-600 text-start">
-						<div>
-							<span class="font-medium">{{ __('Total Available') }}:</span>
-							<span class="ms-2 text-gray-900 font-semibold text-lg">
-								{{ totalAvailable }} {{ displayUom }}
-							</span>
-							<span v-if="warehouses.length > 0" class="ms-2 text-gray-500">
-								{{ warehouses.length === 1
-									? __('in 1 warehouse')
-									: __('in {0} warehouses', [warehouses.length])
-								}}
-							</span>
-						</div>
-						<!-- Converted total in barcode UOM if different -->
-						<div v-if="selectedBarcodeUom && convertToBarcodeUom(totalAvailable) !== null" class="text-blue-600 font-medium mt-1">
-							≈ {{ Math.floor(convertToBarcodeUom(totalAvailable) * 100) / 100 }} {{ selectedBarcodeUom }}
-						</div>
-					</div>
-					<button
-						@click="closeDialog"
-						class="w-full sm:w-auto sm:ms-auto px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors"
-					>
-						{{ __('Close') }}
-					</button>
-				</div>
-			</div>
-		</template>
-	</Dialog>
+					{{ __('Show stock') }} <span class="num">({{ selectedVariants.length }})</span>
+				</button>
+				<button v-else type="button" class="btn sd-push" @click="closeDialog">{{ __('Close') }}</button>
+			</footer>
+	</WaDialog>
 </template>
 
 <script setup>
@@ -499,7 +201,9 @@
  * Translations: All user-facing strings use __() for i18n
  */
 import { ref, computed, watch, nextTick } from 'vue'
-import { call, Dialog } from 'frappe-ui'
+import { call } from 'frappe-ui'
+import WaDialog from '@/components/common/WaDialog.vue'
+import WaIcon from '@/components/common/WaIcon.vue'
 import { __ } from '@/utils/translation'
 
 const props = defineProps({
@@ -549,7 +253,7 @@ const searching = ref(false)
 const selectedResultIndex = ref(-1)
 const showSearchResults = ref(false)
 const searchInputRef = ref(null)
-const resultRefs = ref([])
+const resultsRef = ref(null)
 let searchDebounce = null
 
 // Selected item state (for search mode)
@@ -763,10 +467,7 @@ function navigateResults(direction) {
 
 		// Scroll selected item into view
 		nextTick(() => {
-			const resultElements = document.querySelectorAll('[ref="resultRefs"]')
-			if (resultElements[newIndex]) {
-				resultElements[newIndex].scrollIntoView({ block: 'nearest' })
-			}
+			resultsRef.value?.children[newIndex]?.scrollIntoView({ block: 'nearest' })
 		})
 	}
 }
@@ -962,17 +663,19 @@ async function loadAvailability() {
 }
 
 /**
- * Highlight matching text in search results
- * @param {string} text - Text to search in
- * @param {string} query - Search query to highlight
- * @returns {string} HTML with highlighted matches
+ * Split text into parts so the template can mark what matches the search
+ * (no v-html: item names are user data)
+ * @returns {Array<{text: string, hit: boolean}>}
  */
-function highlightMatch(text, query) {
-	if (!text || !query) return text
+function matchParts(text, query) {
+	if (!text) return []
+	if (!query) return [{ text, hit: false }]
 
 	const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-	const regex = new RegExp(`(${escapedQuery})`, 'gi')
-	return text.replace(regex, '<mark class="bg-yellow-200 text-yellow-900 rounded px-0.5">$1</mark>')
+	return text
+		.split(new RegExp(`(${escapedQuery})`, 'gi'))
+		.map((part, index) => ({ text: part, hit: index % 2 === 1 }))
+		.filter((part) => part.text)
 }
 
 /**
@@ -987,23 +690,3 @@ function formatPrice(price) {
 	return num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 </script>
-
-<style scoped>
-/* RTL Support for Search Input */
-.stock-search-input {
-	text-align: start;
-}
-
-/* RTL mode - Right align text and placeholder */
-:global([dir="rtl"]) .stock-search-input,
-:global(.rtl) .stock-search-input {
-	text-align: right;
-	direction: rtl;
-}
-
-:global([dir="rtl"]) .stock-search-input::placeholder,
-:global(.rtl) .stock-search-input::placeholder {
-	text-align: right;
-	direction: rtl;
-}
-</style>

@@ -43,6 +43,7 @@ import {
 } from "frappe-ui"
 
 import "./index.css"
+import "./composables/useDisplay"
 
 const log = logger.create("Main")
 

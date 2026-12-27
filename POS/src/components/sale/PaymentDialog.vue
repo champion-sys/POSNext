@@ -1,1077 +1,426 @@
 <template>
-	<Dialog v-model="show" :options="{ title: isSalesOrder ? __('Complete Sales Order') : __('Complete Payment'), size: dynamicDialogSize }">
-		<template #body-content>
-			<!-- Two Column Layout - auto-sized on mobile, constrained on desktop -->
-			<div
-				:class="[
-					'grid grid-cols-1 lg:grid-cols-5 items-stretch',
-					dynamicGap,
-					isMobileView ? '' : 'overflow-hidden'
-				]"
-				:style="isMobileView ? {} : { maxHeight: dialogContentMaxHeight }"
-			>
-				<!-- Left Column (2/5): Sales Person + Invoice Summary -->
-				<div
-					:class="[
-						'lg:col-span-2 flex flex-col min-h-0',
-						isSmallMobile ? 'gap-1' : 'gap-1.5',
-						isMobileView ? 'overflow-visible' : 'overflow-hidden'
-					]"
-					:style="{ maxHeight: isMobileView ? 'none' : dynamicLeftColumnHeight }"
+	<WaDialog
+		v-model="show"
+		raw
+		class="pd3"
+		:aria-label="dialogTitle"
+		@keydown="onDialogKeydown"
+	>
+		<template #default="{ close }">
+			<header class="dlg__head py-head">
+				<h2 class="dlg__title">{{ dialogTitle }}</h2>
+				<span v-if="customerLabel || items.length" class="py-cust">
+					<template v-if="customerLabel">
+						<WaIcon name="user" />
+						<b>{{ customerLabel }}</b>
+					</template>
+					<!-- Phone: the item count opens the invoice summary -->
+					<button
+						v-if="items.length && isMobile"
+						type="button"
+						class="py-count num"
+						:aria-expanded="summaryOpen"
+						:aria-label="__('Invoice Summary')"
+						@click="summaryOpen = !summaryOpen"
+					>
+						{{ itemCountLabel }}
+						<WaIcon :name="summaryOpen ? 'caretUp' : 'caret'" size="xs" />
+					</button>
+					<span v-else-if="items.length" class="num">{{ itemCountLabel }}</span>
+				</span>
+				<span
+					v-if="customerCreditEnabled && totalAvailableCredit !== 0"
+					:class="['p2debt', totalAvailableCredit > 0 && 'is-credit']"
 				>
-					<!-- Delivery Date for Sales Orders -->
-					<div v-if="isSalesOrder" class="bg-gray-50 border border-gray-300 rounded-none p-2">
-						<div class="flex items-center gap-2">
-							<svg class="w-4 h-4 text-gray-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-							</svg>
-							<label class="text-xs font-semibold text-gray-700 flex-shrink-0 uppercase tracking-wider">{{ __("Delivery Date") }}</label>
-							<input
-								type="date"
-								v-model="deliveryDate"
-								:min="today"
-								class="flex-1 h-8 border border-gray-300 rounded-none px-2 text-sm focus:outline-none focus:border-black bg-white"
-							/>
+					{{ totalAvailableCredit < 0 ? __("Outstanding Balance") : __("Credit Balance") }}
+					<span class="num">{{
+						money(totalAvailableCredit < 0 ? Math.abs(totalAvailableCredit) : remainingAvailableCredit)
+					}}</span>
+				</span>
+				<button type="button" class="btn btn--ghost btn--icon" data-x :aria-label="__('Close')" @click="close">
+					<WaIcon name="x" />
+				</button>
+			</header>
+
+			<div class="py">
+				<aside class="py-side">
+					<div class="py-cap">
+						<h3 class="py-cap__t">{{ __("Payment Method") }}</h3>
+						<button
+							v-if="canReset"
+							type="button"
+							class="btn btn--ghost btn--sm btn--icon"
+							:aria-label="__('Clear all payments')"
+							:title="__('Clear all payments')"
+							@mousedown.prevent
+							@click="clearAll"
+						>
+							<WaIcon name="trash" />
+						</button>
+					</div>
+
+					<p v-if="loadingPaymentMethods && !paymentMethods.length" class="py-tip">{{ __("Loading...") }}</p>
+					<p v-else-if="!methodButtons.length" class="py-tip">{{ __("No payment methods available") }}</p>
+					<div v-else class="py-methods" role="group" :aria-label="__('Payment Method')">
+						<button
+							v-for="(m, index) in methodButtons"
+							:key="m.key"
+							type="button"
+							:class="['p2m', m.total > 0 && 'is-used', m.active && 'is-act']"
+							:aria-pressed="m.active"
+							:disabled="m.disabled"
+							@mousedown.prevent
+							@click="m.select()"
+						>
+							<WaIcon :name="m.icon" />
+							<span class="py-m__t">
+								{{ m.label }}
+								<small v-if="m.available !== null" class="num">{{ money(m.available) }}</small>
+							</span>
+							<b class="py-m__amt num">{{ m.total > 0 ? money(m.total) : "" }}</b>
+							<kbd v-if="index < 9" class="py-m__k">Alt+{{ index + 1 }}</kbd>
+						</button>
+					</div>
+
+					<section v-if="items.length && (!isMobile || summaryOpen)" class="py-inv" :aria-label="__('Invoice Summary')">
+						<h3 class="py-cap__t">{{ __("Invoice Summary") }}</h3>
+						<ul class="py-inv__list" tabindex="0">
+							<li v-for="(item, index) in items" :key="index">
+								<span class="py-inv__n">
+									{{ item.item_name || item.item_code }}
+									<span v-if="item.is_free_item" class="py-inv__free">({{ __("Free") }})</span>
+									<small class="num">{{ item.qty || item.quantity }} × {{ money(item.rate || item.price_list_rate) }}</small>
+									<small v-if="!item.is_free_item && item.free_qty > 0" class="py-inv__free">
+										+ <span class="num">{{ item.free_qty }}</span> {{ item.uom || item.stock_uom }} ({{ __("Free") }})
+									</small>
+								</span>
+								<b class="num">{{
+									money(item.amount || (item.qty || item.quantity) * (item.rate || item.price_list_rate))
+								}}</b>
+							</li>
+						</ul>
+						<dl class="py-inv__sum">
+							<template v-if="subtotal > 0">
+								<dt>{{ __("Subtotal") }}</dt>
+								<dd class="num">{{ money(subtotal) }}</dd>
+							</template>
+							<template v-if="taxAmount > 0">
+								<dt>{{ __("Tax") }}</dt>
+								<dd class="num">{{ money(taxAmount) }}</dd>
+							</template>
+							<template v-if="discountAmount > 0">
+								<dt>{{ __("Discount") }}</dt>
+								<dd class="num is-minus">−{{ money(discountAmount) }}</dd>
+							</template>
+						</dl>
+						<div v-if="subtotal > 0 && (settingsStore.showOffers || settingsStore.showCoupon)" class="py-inv__acts">
+							<button
+								v-if="settingsStore.showOffers"
+								type="button"
+								class="btn btn--sm"
+								:aria-label="__('View all available offers')"
+								@click="emit('show-offers')"
+							>
+								<WaIcon name="tag" />{{ __("Offers") }}
+								<span v-if="appliedOfferCount > 0" class="badge badge--pri num">{{ appliedOfferCount }}</span>
+							</button>
+							<button
+								v-if="settingsStore.showCoupon"
+								type="button"
+								class="btn btn--sm"
+								:aria-label="__('Apply coupon or gift card')"
+								@click="emit('show-coupon')"
+							>
+								<WaIcon name="gift" />{{ __("Coupon") }}
+							</button>
+						</div>
+					</section>
+
+					<p class="py-tip py-tip--end">
+						{{ __("To split the payment, change the amount then pick a second method. It takes the rest.") }}
+					</p>
+				</aside>
+
+				<section class="py-main">
+					<div class="py-sum">
+						<div class="py-due">
+							<span>{{ __("Amount to pay") }}</span>
+							<b class="num">{{ money(grandTotal) }}</b>
+							<small>{{ currencySymbol }}</small>
+						</div>
+						<div :class="['py-left', `is-${status.tone}`]" role="status">
+							<span>{{ status.label }}</span>
+							<b :class="{ num: !status.icon }">
+								<WaIcon v-if="status.icon" :name="status.icon" size="md" />{{ status.value }}
+							</b>
+							<small>{{ __("Received") }} <span class="num">{{ money(totalPaid) }}</span></small>
 						</div>
 					</div>
 
-					<!-- Sales Person Selection (Compact) -->
-					<div v-if="settingsStore.enableSalesPersons" :class="[
-						'rounded-none p-2 border',
-						!isSalesPersonValid ? 'bg-red-50 border-red-300' : 'bg-gray-50 border-gray-300'
-					]">
-						<!-- Single Mode: Show selected person or dropdown -->
-						<template v-if="settingsStore.isSingleSalesPerson">
-							<!-- Show selected person as a nice display -->
-							<div v-if="selectedSalesPersons.length > 0" class="flex items-center justify-between">
-								<div class="flex items-center gap-2">
-									<svg class="w-4 h-4 text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
-									</svg>
-									<span class="text-xs font-bold uppercase tracking-wider text-gray-900">
-										{{ selectedSalesPersons[0].sales_person_name || selectedSalesPersons[0].sales_person }}
-									</span>
-								</div>
+					<!-- Sales Order: delivery date -->
+					<label v-if="isSalesOrder" class="py-line">
+						<span class="py-line__l">{{ __("Delivery Date") }}</span>
+						<span class="field"><input v-model="deliveryDate" type="date" :min="today" /></span>
+					</label>
+
+					<!-- Sales persons: one (Single) or several sharing the commission (Multiple) -->
+					<div v-if="settingsStore.enableSalesPersons" class="py-line py-sp">
+						<span class="py-line__l">
+							{{ settingsStore.isSingleSalesPerson ? __("Sales Person") : __("Sales Persons") }}
+							<span class="py-req" aria-hidden="true">*</span>
+						</span>
+						<div class="py-sp__box">
+							<div v-if="selectedSalesPersons.length" class="py-sp__chips">
+								<span v-for="person in selectedSalesPersons" :key="person.sales_person" class="py-chip">
+									{{ person.sales_person_name || person.sales_person }}
+									<span v-if="!settingsStore.isSingleSalesPerson" class="num">{{ Math.round(person.allocated_percentage) }}%</span>
+									<button
+										type="button"
+										:aria-label="settingsStore.isSingleSalesPerson ? __('Change sales person') : __('Remove')"
+										:title="settingsStore.isSingleSalesPerson ? __('Change sales person') : __('Remove')"
+										@click="removeSalesPerson(person.sales_person)"
+									>
+										<WaIcon name="x" size="xs" />
+									</button>
+								</span>
 								<button
+									v-if="selectedSalesPersons.length > 1"
+									type="button"
+									class="btn btn--ghost btn--sm"
 									@click="clearSalesPersons"
-									class="text-gray-500 hover:text-black p-1 rounded-none hover:bg-gray-200"
-									:title="__('Change sales person')"
 								>
-									<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"/>
-									</svg>
+									{{ __("Clear all") }}
 								</button>
 							</div>
-							<!-- Show dropdown when no selection -->
-							<div v-else ref="salesPersonDropdownRef">
-								<label class="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-1 mb-1.5">
-									<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
-									</svg>
-									{{ __('Sales Person') }}
-									<span class="text-red-500">*</span>
-									<!-- Refresh: re-fetch sales persons from server -->
-									<button
-										@click.prevent="refreshSalesPersons"
-										class="ms-auto p-0.5 text-gray-500 hover:text-black rounded-none hover:bg-gray-200 transition-colors"
-										:class="{ 'animate-spin': loadingSalesPersons }"
-										:title="__('Refresh sales persons')"
-										:disabled="loadingSalesPersons"
-									>
-										<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-										</svg>
-									</button>
-								</label>
-								<div class="relative">
+							<div v-if="!settingsStore.isSingleSalesPerson || !selectedSalesPersons.length" class="py-sp__pick">
+								<div class="field">
 									<input
 										v-model="salesPersonSearch"
 										type="text"
-										:placeholder="loadingSalesPersons ? __('Loading...') : __('Select sales person...')"
+										autocomplete="off"
+										:aria-label="__('Select sales person...')"
+										:placeholder="
+											loadingSalesPersons
+												? __('Loading...')
+												: selectedSalesPersons.length
+													? __('Add another...')
+													: __('Select sales person...')
+										"
 										@focus="onSalesPersonFocus"
 										@blur="handleSalesPersonBlur"
-										class="w-full px-3 py-2 ps-3 pe-8 text-xs border border-gray-300 rounded-none focus:outline-none focus:border-black bg-white"
-										:class="!isSalesPersonValid ? 'border-red-300' : 'border-gray-300'"
+										@keydown.enter.prevent="availableSalesPersons.length && addSalesPerson(availableSalesPersons[0])"
 									/>
-									<svg
-										class="w-4 h-4 text-gray-500 absolute end-2 top-1/2 -translate-y-1/2 pointer-events-none transition-transform"
-										:class="{ 'rotate-180': salesPersonDropdownOpen }"
-										fill="none" stroke="currentColor" viewBox="0 0 24 24"
-									>
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-									</svg>
-									<!-- Dropdown -->
-									<div
-										v-if="salesPersonDropdownOpen && availableSalesPersons.length > 0"
-										class="absolute z-50 mt-1 w-full max-h-40 overflow-y-auto border border-gray-300 rounded-none bg-white shadow-md"
-									>
-										<div
-											v-for="person in availableSalesPersons"
-											:key="person.name"
-											@mousedown.prevent="addSalesPerson(person)"
-											class="flex items-center justify-between p-2 hover:bg-gray-100 cursor-pointer border-b border-gray-200 last:border-b-0 text-xs"
-										>
-											<span class="font-medium text-gray-900">{{ person.sales_person_name || person.name }}</span>
-											<span v-if="person.commission_rate" class="text-gray-500 text-[10px]">
-												{{ person.commission_rate }}% {{ __('comm.') }}
-											</span>
-										</div>
-									</div>
-									<!-- No Results -->
-									<div
-										v-if="salesPersonDropdownOpen && availableSalesPersons.length === 0 && !loadingSalesPersons"
-										class="absolute z-50 mt-1 w-full border border-gray-300 rounded-none bg-white shadow-md"
-									>
-										<div class="text-center py-3 text-xs text-gray-500">
-											{{ __('No sales persons available') }}
-										</div>
-									</div>
-								</div>
-								<!-- Validation message -->
-								<div v-if="!isSalesPersonValid" class="mt-1 text-xs text-red-600 flex items-center gap-1">
-									<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-										<path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
-									</svg>
-									{{ __('Sales person is required') }}
-								</div>
-							</div>
-						</template>
-
-						<!-- Multiple Mode: Show label, dropdown, and chips -->
-						<template v-else>
-							<!-- Label with required indicator -->
-							<div class="flex items-center justify-between mb-1.5">
-								<label class="text-xs font-bold uppercase tracking-wider text-gray-700 flex items-center gap-1">
-									<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/>
-									</svg>
-									{{ __('Sales Persons') }}
-									<span class="text-red-500">*</span>
-									<!-- Refresh: re-fetch sales persons from server -->
 									<button
-										@click.prevent="refreshSalesPersons"
-										class="ms-1 p-0.5 text-gray-500 hover:text-black rounded-none hover:bg-gray-200 transition-colors"
-										:class="{ 'animate-spin': loadingSalesPersons }"
-										:title="__('Refresh sales persons')"
+										type="button"
+										class="py-sp__sync"
 										:disabled="loadingSalesPersons"
+										:aria-label="__('Refresh sales persons')"
+										:title="__('Refresh sales persons')"
+										@click="refreshSalesPersons"
 									>
-										<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-										</svg>
+										<WaIcon name="sync" />
 									</button>
-								</label>
-								<span v-if="selectedSalesPersons.length > 0" class="text-[10px] text-gray-600 font-bold">
-									{{ __('Total: {0}%', [Math.round(totalSalesAllocation)]) }}
-								</span>
-							</div>
-
-							<!-- Search Input with dropdown -->
-							<div class="relative" ref="salesPersonDropdownRef">
-								<input
-									v-model="salesPersonSearch"
-									type="text"
-									:placeholder="loadingSalesPersons ? __('Loading...') : (selectedSalesPersons.length > 0
-										? __('Add another...')
-										: __('Select sales person...'))"
-									@focus="onSalesPersonFocus"
-									@blur="handleSalesPersonBlur"
-									class="w-full px-3 py-2 ps-3 pe-8 text-xs border border-gray-300 rounded-none focus:outline-none focus:border-black bg-white"
-									:class="!isSalesPersonValid ? 'border-red-300' : 'border-gray-300'"
-								/>
-								<svg
-									class="w-4 h-4 text-gray-500 absolute end-2 top-1/2 -translate-y-1/2 pointer-events-none transition-transform"
-									:class="{ 'rotate-180': salesPersonDropdownOpen }"
-									fill="none" stroke="currentColor" viewBox="0 0 24 24"
-								>
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/>
-								</svg>
-
-								<!-- Dropdown Results -->
-								<div
-									v-if="salesPersonDropdownOpen && availableSalesPersons.length > 0"
-									class="absolute z-50 mt-1 w-full max-h-40 overflow-y-auto border border-gray-300 rounded-none bg-white shadow-md"
-								>
-									<div
+								</div>
+								<div v-if="salesPersonDropdownOpen && !loadingSalesPersons" class="py-sp__list">
+									<button
 										v-for="person in availableSalesPersons"
 										:key="person.name"
-										@mousedown.prevent="addSalesPerson(person)"
-										class="flex items-center justify-between p-2 hover:bg-gray-100 cursor-pointer border-b border-gray-200 last:border-b-0 text-xs"
+										type="button"
+										class="py-sp__opt"
+										@mousedown.prevent
+										@click="addSalesPerson(person)"
 									>
-										<span class="font-medium text-gray-900">{{ person.sales_person_name || person.name }}</span>
-										<span v-if="person.commission_rate" class="text-gray-500 text-[10px]">
-											{{ person.commission_rate }}% {{ __('comm.') }}
-										</span>
-									</div>
-								</div>
-
-								<!-- No Results -->
-								<div
-									v-if="salesPersonDropdownOpen && availableSalesPersons.length === 0 && !loadingSalesPersons"
-									class="absolute z-50 mt-1 w-full border border-purple-200 rounded-lg bg-white shadow-lg"
-								>
-									<div class="text-center py-3 text-xs text-gray-500">
-										{{ salesPersons.length === 0 ? __('No sales persons available') : __('All sales persons selected') }}
-									</div>
-								</div>
-							</div>
-
-							<!-- Validation message -->
-							<div v-if="!isSalesPersonValid" class="mt-1 text-xs text-red-600 flex items-center gap-1">
-								<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-									<path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/>
-								</svg>
-								{{ __('Sales person is required') }}
-							</div>
-
-							<!-- Selected Sales Persons (chips) -->
-							<div v-if="selectedSalesPersons.length > 0" class="mt-2 flex flex-wrap gap-1">
-								<div
-									v-for="person in selectedSalesPersons"
-									:key="person.sales_person"
-									class="inline-flex items-center gap-1 px-2 py-1 bg-gray-200 border border-gray-300 rounded-none text-xs"
-								>
-									<span class="font-medium text-gray-900 truncate max-w-[120px]">
-										{{ person.sales_person_name || person.sales_person }}
-									</span>
-									<span class="text-gray-700 font-semibold">
-										{{ Math.round(person.allocated_percentage) }}%
-									</span>
-									<button
-										@click="removeSalesPerson(person.sales_person)"
-										class="text-gray-500 hover:text-black"
-									>
-										<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-											<path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"/>
-										</svg>
+										<span>{{ person.sales_person_name || person.name }}</span>
+										<small v-if="person.commission_rate" class="num">{{ person.commission_rate }}% {{ __("comm.") }}</small>
 									</button>
-								</div>
-								<!-- Clear all button -->
-
-								<button
-									v-if="selectedSalesPersons.length > 1"
-									@click="clearSalesPersons"
-									class="inline-flex items-center gap-1 px-2 py-1 text-xs text-red-600 hover:text-red-700"
-								>
-									<svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
-										<path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd"/>
-									</svg>
-									{{ __('Clear all') }}
-								</button>
-							</div>
-						</template>
-					</div>
-
-					<!-- Outstanding Balance Row (full width, two columns) -->
-					<div v-if="customerCreditEnabled && totalAvailableCredit !== 0" :class="[
-						'rounded-none border p-2 flex items-center justify-between',
-						totalAvailableCredit < 0
-							? 'bg-red-50/50 border-red-200'
-							: 'bg-green-50/50 border-green-200'
-					]">
-						<span :class="[
-							'text-xs font-bold uppercase tracking-wider',
-							totalAvailableCredit < 0 ? 'text-red-700' : 'text-green-700'
-						]">
-							{{ totalAvailableCredit < 0 ? __('Outstanding Balance') : __('Credit Balance') }}
-						</span>
-						<!-- Show remaining credit (after used amount is deducted) for positive balance -->
-						<span :class="[
-							'text-sm font-bold',
-							totalAvailableCredit < 0 ? 'text-red-600' : 'text-green-600'
-						]">
-							{{ totalAvailableCredit < 0 ? formatCurrency(Math.abs(totalAvailableCredit)) : formatCurrency(remainingAvailableCredit) }}
-						</span>
-					</div>
-
-					<!-- Invoice Summary -->
-					<div class="bg-white rounded-none border border-gray-300 flex flex-col flex-1 min-h-0">
-						<!-- Header -->
-						<div :class="['px-3 border-b border-gray-200 bg-gray-50', isCompactMode ? 'py-1.5' : 'py-2']">
-							<div class="flex items-center justify-between">
-								<h3 :class="['text-gray-900 font-bold uppercase tracking-wider text-start', dynamicTextSize.header]">{{ __('Invoice Summary') }}</h3>
-								<span class="text-gray-500 text-xs text-end">{{ items.length === 1 ? __('1 item') : __('{0} items', [items.length]) }}</span>
-							</div>
-							<div v-if="customer" class="text-gray-600 text-xs mt-0.5 text-start font-medium">
-								{{ customer?.customer_name || customer?.name || customer }}
-							</div>
-						</div>
-
-						<!-- Promotional offers & coupons (same entry points as cart — usable while paying) -->
-						<div v-if="settingsStore.showOffers || settingsStore.showCoupon" class="px-3 py-2 border-b border-gray-200 bg-gray-50 shrink-0">
-							<div class="flex gap-2">
-								<button
-									type="button"
-									v-if="settingsStore.showOffers"
-									@click="emit('show-offers')"
-									class="relative flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-none bg-green-50 border border-black hover:bg-green-100 transition-colors min-w-0 touch-manipulation active:scale-[0.98]"
-									:aria-label="__('View all available offers')"
-								>
-									<svg
-										class="w-3.5 h-3.5 text-green-700 flex-shrink-0"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-										stroke-width="2"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"
-										/>
-									</svg>
-									<span class="text-[10px] font-bold uppercase tracking-wider text-green-700">{{ __('Offers') }}</span>
-									<span
-										v-if="appliedOfferCount > 0"
-										class="bg-green-600 text-white text-[9px] font-bold rounded-none px-1.5 py-0.5 flex-shrink-0 min-w-[16px] text-center"
-									>
-										{{ appliedOfferCount }}
-									</span>
-								</button>
-								<button
-									type="button"
-									v-if="settingsStore.showCoupon"
-									@click="emit('show-coupon')"
-									class="relative flex-1 flex items-center justify-center gap-1.5 px-2 py-2 rounded-none bg-purple-50 border border-black hover:bg-purple-100 transition-colors min-w-0 touch-manipulation active:scale-[0.98]"
-									:aria-label="__('Apply coupon or gift card')"
-								>
-									<svg
-										class="w-3.5 h-3.5 text-purple-700 flex-shrink-0"
-										fill="currentColor"
-										viewBox="0 0 20 20"
-									>
-										<path
-											fill-rule="evenodd"
-											d="M4 2a2 2 0 00-2 2v11a3 3 0 106 0V4a2 2 0 00-2-2H4zm1 14a1 1 0 100-2 1 1 0 000 2zm5-1.757l4.9-4.9a2 2 0 000-2.828L13.485 5.1a2 2 0 00-2.828 0L10 5.757v8.486zM16 18H9.071l6-6H16a2 2 0 012 2v2a2 2 0 01-2 2z"
-											clip-rule="evenodd"
-										/>
-									</svg>
-									<span class="text-[10px] font-bold uppercase tracking-wider text-purple-700">{{ __('Coupon') }}</span>
-								</button>
-							</div>
-						</div>
-
-						<!-- Items List (scrollable, takes available space) -->
-						<div v-if="items.length > 0" class="flex-1 overflow-y-auto divide-y divide-gray-200 min-h-0">
-							<div
-								v-for="(item, index) in items"
-								:key="index"
-								:class="['px-3 py-2 flex flex-col gap-1', item.is_free_item ? 'bg-green-50/50' : 'hover:bg-gray-50']"
-							>
-								<!-- Main Item -->
-								<div class="flex items-start justify-between gap-2">
-									<div class="flex-1 min-w-0 text-start">
-										<div :class="['font-medium text-sm truncate', item.is_free_item ? 'text-green-700 font-bold' : 'text-gray-900']">{{ item.item_name || item.item_code }}<span v-if="item.is_free_item" class="text-xs font-bold"> ({{ __('Free') }})</span></div>
-										<div class="text-xs text-gray-500 mt-0.5">
-											{{ formatCurrency(item.rate || item.price_list_rate) }} × {{ item.qty || item.quantity }}
-										</div>
-									</div>
-									<div class="text-sm font-semibold text-gray-900 text-end">
-										{{ formatCurrency(item.amount || ((item.qty || item.quantity) * (item.rate || item.price_list_rate))) }}
-									</div>
-								</div>
-
-								<!-- Free Item (same-item case: free qty attached to a paid item) -->
-								<div v-if="!item.is_free_item && item?.free_qty > 0" class="flex justify-between items-center gap-2 bg-green-50/50 px-2 py-1 rounded-none border border-green-200">
-									<div class="flex-1 min-w-0 text-start">
-										<div class="font-medium text-xs text-green-700 truncate flex items-center gap-1">
-											<svg class="w-3 h-3 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
-												<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-											</svg>
-											{{ item.item_name || item.item_code }} ({{ __('Free') }})
-										</div>
-										<div class="text-[10px] text-green-600 mt-0.5 opacity-80 ps-4">
-											{{ item.free_qty }} {{ item.uom || item.stock_uom }}
-										</div>
-									</div>
-									<div class="text-xs font-bold text-green-700 text-end">
-										{{ formatCurrency(0) }}
-									</div>
-								</div>
-							</div>
-						</div>
-						<div v-else class="flex-1 px-3 py-4 text-center text-gray-400 text-sm flex items-center justify-center">
-							{{ __('No items') }}
-						</div>
-
-						<div v-if="paymentEntries.length > 0" :class="isSmallMobile ? 'mb-1 mt-2' : 'mb-1.5 mt-3 lg:mb-3'">
-						<div :class="['text-start px-2 font-semibold text-gray-500 uppercase tracking-wide flex justify-between', isSmallMobile ? 'text-[10px] mb-1' : 'text-xs mb-1.5']">
-							<span>{{ __('Applied Payments') }}</span>
-						</div>
-						<div class="space-y-1.5 overflow-y-auto max-h-32 pr-1">
-							<div v-for="(entry, index) in paymentEntries" :key="index" class="flex items-center justify-between gap-2 bg-white p-1.5 lg:p-2 rounded-none border border-gray-300">
-								<div class="text-xs lg:text-sm font-medium text-gray-700 flex items-center gap-1.5 truncate">
-									<span class="truncate">{{ __(entry.mode_of_payment) }}</span>
-								</div>
-								<div class="flex items-center gap-1.5 shrink-0">
-									<span class="text-xs text-gray-500">{{ currencySymbol }}</span>
-									<input
-										type="number"
-										v-model.number="entry.amount"
-										min="0"
-										step="0.01"
-										class="w-20 lg:w-24 px-1.5 py-1 text-xs lg:text-sm font-semibold text-right border border-gray-300 rounded-none focus:outline-none focus:border-black bg-gray-50 focus:bg-white transition-colors"
-										@change="handlePaymentEntryChange(entry)"
-										@focus="$event.target.select()"
-									/>
-									<button @click="removePaymentEntry(index)" class="text-red-500 hover:text-red-700 hover:bg-red-50 p-1 rounded-none transition-colors" :title="__('Remove')">
-										<svg class="w-4 h-4 lg:w-4 lg:h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
-										</svg>
-									</button>
+									<p v-if="!availableSalesPersons.length">
+										{{ salesPersons.length === 0 ? __("No sales persons available") : __("All sales persons selected") }}
+									</p>
 								</div>
 							</div>
 						</div>
 					</div>
 
-						<!-- Remarks Breakdown -->
-						<div class="border-t border-gray-200 bg-white px-3 py-2">
-							<label class="text-xs font-bold uppercase tracking-wider text-gray-600 mb-1 block">{{ __('Remarks') }}</label>
-							<textarea
-								v-model="remarks"
-								rows="2"
-								class="w-full px-2 py-1.5 text-xs border border-gray-300 rounded-none focus:outline-none focus:border-black bg-gray-50 focus:bg-white transition-colors"
-								:placeholder="__('Add invoice remarks here')"
-							></textarea>
-						</div>
-						<div class="border-t border-gray-200 bg-gray-50 px-3 py-2 space-y-1">
-							<!-- Additional Discount Row -->
-							<div v-if="settingsStore.allowAdditionalDiscount" class="pb-1.5 mb-1 border-b border-dashed border-orange-200">
-								<!-- Label with calculated amount -->
-								<div class="flex items-center justify-between gap-2 mb-1.5">
-									<div class="flex items-center gap-1.5 min-w-0">
-										<svg class="w-3.5 h-3.5 text-orange-600 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"/>
-										</svg>
-										<span class="text-xs font-bold uppercase tracking-wider text-orange-700">{{ __('Additional Discount') }}</span>
-									</div>
-									<span v-if="localAdditionalDiscount > 0" class="text-xs font-bold text-red-600">
-										-{{ formatCurrency(calculatedAdditionalDiscount) }}
-									</span>
-								</div>
-								<!-- Grid: 1/2 Counter Input, 1/4 Percentage, 1/4 Amount -->
-								<div class="grid grid-cols-4 gap-1.5">
-									<!-- Counter Input (2/4 = 1/2) -->
-									<div class="col-span-2 flex items-center border border-orange-400 rounded-none bg-white overflow-hidden">
-										<!-- Decrement Button -->
-										<button
-											@click="decrementDiscount"
-											:disabled="localAdditionalDiscount <= 0"
-											class="h-9 w-9 flex items-center justify-center text-orange-600 hover:bg-orange-100 disabled:text-gray-300 disabled:hover:bg-transparent transition-colors flex-shrink-0 rounded-none"
-										>
-											<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-												<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4"/>
-											</svg>
-										</button>
-										<!-- Input -->
-										<input
-											type="number"
-											v-model.number="localAdditionalDiscount"
-											@input="handleAdditionalDiscountChange"
-											:placeholder="additionalDiscountType === 'percentage' ? '0' : '0.00'"
-											min="0"
-											:max="additionalDiscountType === 'percentage' ? 100 : subtotal"
-											step="1"
-											class="flex-1 h-9 px-1 text-sm font-semibold text-center bg-transparent border-none focus:outline-none focus:ring-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-										/>
-										<!-- Increment Button -->
-										<button
-											@click="incrementDiscount"
-											class="h-9 w-9 flex items-center justify-center text-orange-600 hover:bg-orange-100 transition-colors flex-shrink-0 rounded-none"
-										>
-											<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-												<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/>
-											</svg>
-										</button>
-									</div>
-									<!-- Percentage Button (1/4) -->
-									<button
-										@click="additionalDiscountType = 'percentage'; handleAdditionalDiscountTypeChange()"
-										:class="[
-											'h-9 rounded-none text-sm font-bold transition-colors',
-											additionalDiscountType === 'percentage'
-												? 'bg-black text-white'
-												: 'bg-white text-orange-600 border border-orange-400 hover:bg-orange-100'
-										]"
-									>
-										%
-									</button>
-									<!-- Amount Button (1/4) -->
-									<button
-										@click="additionalDiscountType = 'amount'; handleAdditionalDiscountTypeChange()"
-										:class="[
-											'h-9 rounded-none text-sm font-bold transition-colors',
-											additionalDiscountType === 'amount'
-												? 'bg-black text-white'
-												: 'bg-white text-orange-600 border border-orange-400 hover:bg-orange-100'
-										]"
-									>
-										{{ currencySymbol }}
-									</button>
-								</div>
-							</div>
-							<!-- Subtotal -->
-							<div class="flex items-center justify-between text-sm">
-								<span class="text-gray-600 text-start">{{ __('Subtotal') }}</span>
-								<span class="font-medium text-gray-900 text-end">{{ formatCurrency(subtotal) }}</span>
-							</div>
-							<!-- Tax -->
-							<div v-if="taxAmount > 0" class="flex items-center justify-between text-sm">
-								<span class="text-gray-600 text-start">{{ __('Tax') }}</span>
-								<span class="font-medium text-gray-900 text-end">{{ formatCurrency(taxAmount) }}</span>
-							</div>
-							<!-- Discount (shows the calculated additional discount amount) -->
-							<div v-if="discountAmount > 0" class="flex items-center justify-between text-sm">
-								<span class="text-gray-600 text-start">{{ __('Discount') }}</span>
-								<span class="font-medium text-red-600 text-end">-{{ formatCurrency(discountAmount) }}</span>
-							</div>
-							<!-- Grand Total -->
-							<div class="flex items-center justify-between pt-2 mt-1 border-t border-gray-300">
-								<span :class="['font-bold text-gray-900 text-start', isCompactMode ? 'text-sm' : 'text-base']">{{ __('Grand Total') }}</span>
-								<span :class="['font-bold text-gray-900 text-end', dynamicTextSize.grandTotal]">{{ formatCurrency(grandTotal) }}</span>
-							</div>
-						</div>
-
-						<!-- Payment Status - Two Equal Halves -->
-						<div class="border-t border-gray-200">
-							<div class="grid grid-cols-2 divide-x divide-gray-200">
-								<!-- Paid (Left Half) -->
-								<div :class="['bg-blue-50 text-center', isCompactMode ? 'p-2' : 'p-3']">
-									<div class="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">{{ __('Paid') }}</div>
-									<div :class="['font-bold text-blue-600', dynamicTextSize.amount]">{{ formatCurrency(totalPaid) }}</div>
-								</div>
-								<!-- Remaining / Change (Right Half) -->
-								<div v-if="remainingAmount > 0 && !applyWriteOff" :class="['bg-orange-50 text-center', isCompactMode ? 'p-2' : 'p-3']">
-									<div class="text-xs font-medium text-orange-600 uppercase tracking-wide mb-1">{{ __('Remaining') }}</div>
-									<div :class="['font-bold text-orange-600', dynamicTextSize.amount]">{{ formatCurrency(remainingAmount) }}</div>
-								</div>
-								<!-- Write-off Applied -->
-								<div v-else-if="applyWriteOff && canWriteOff" :class="['bg-purple-50 text-center', isCompactMode ? 'p-2' : 'p-3']">
-									<div class="text-xs font-medium text-purple-600 uppercase tracking-wide mb-1">{{ __('Write Off') }}</div>
-									<div :class="['font-bold text-purple-600', dynamicTextSize.amount]">{{ formatCurrency(writeOffAmount) }}</div>
-								</div>
-								<div v-else-if="changeAmount > 0 && allowsOverpayment" :class="['bg-green-50 text-center', isCompactMode ? 'p-2' : 'p-3']">
-									<div class="text-xs font-medium text-green-600 uppercase tracking-wide mb-1">{{ __('Change Due') }}</div>
-									<div :class="['font-bold text-green-600', dynamicTextSize.amount]">{{ formatCurrency(changeAmount) }}</div>
-								</div>
-								<!-- Exact Amount Warning (when overpayment not allowed) -->
-								<div v-else-if="changeAmount > 0 && !allowsOverpayment" :class="['bg-red-50 text-center', isCompactMode ? 'p-2' : 'p-3']">
-									<div class="text-xs font-medium text-red-600 uppercase tracking-wide mb-1">{{ __('Overpayment') }}</div>
-									<div :class="['font-bold text-red-600', dynamicTextSize.amount]">{{ formatCurrency(changeAmount) }}</div>
-								</div>
-								<div v-else :class="['bg-green-50 flex flex-col items-center justify-center', isCompactMode ? 'p-2' : 'p-3']">
-									<svg class="w-5 h-5 text-green-600 mb-1" fill="currentColor" viewBox="0 0 20 20">
-										<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-									</svg>
-									<span :class="['font-bold text-green-600', dynamicTextSize.body]">{{ __('Fully Paid') }}</span>
-								</div>
-							</div>
-						</div>
-
-						<!-- Write-Off Toggle -->
-						<div v-if="canWriteOff" class="border-t border-gray-200 px-4 py-3 bg-white">
-							<div class="flex items-center justify-between mb-1.5">
-								<span class="text-xs font-bold uppercase tracking-wider text-gray-500">{{ __('Write Off') }}</span>
-								<span class="text-xs text-gray-400 font-medium">{{ __('Max') }}: {{ formatCurrency(writeOffLimit) }}</span>
-							</div>
+					<!-- Payment rows: method | available balance | amount | delete -->
+					<div ref="rowsRef" class="py-rows">
+						<div
+							v-for="entry in paymentEntries"
+							:key="entry.key"
+							:class="['pl', entry.key === activeKey && 'is-on']"
+							@click="onRowClick(entry, $event)"
+						>
+							<span class="pl__m"><WaIcon :name="entryIcon(entry)" size="md" /><b>{{ __(entry.mode_of_payment) }}</b></span>
+							<span v-if="entryCap(entry) !== Infinity" class="pl__ref pl__ref--none pl__src">
+								{{ __("Available") }}&nbsp;<span class="num">{{ money(entryCap(entry)) }}</span>
+							</span>
+							<span v-else class="pl__ref pl__ref--none"></span>
+							<label class="pl__amt">
+								<input
+									class="num"
+									type="text"
+									autocomplete="off"
+									:inputmode="density === 'comfortable' ? 'none' : 'decimal'"
+									:data-key="entry.key"
+									:data-autofocus="entry.key === activeKey ? '' : null"
+									:value="entry.key === activeKey ? numpadDisplay : amountText(entry.amount)"
+									:aria-label="`${__('Amount')} — ${__(entry.mode_of_payment)}`"
+									placeholder="0"
+									@focus="onAmountFocus(entry, $event)"
+									@input="onAmountInput(entry, $event)"
+									@keydown.enter.prevent.stop="handleEnter"
+									@keydown.down.prevent="moveActive(1)"
+									@keydown.up.prevent="moveActive(-1)"
+								/>
+								<small>{{ currencySymbol }}</small>
+							</label>
 							<button
 								type="button"
-								@click="applyWriteOff = !applyWriteOff"
-								class="w-full h-12 flex items-center justify-between px-3 rounded-none border border-black transition-colors"
-								:class="applyWriteOff ? 'bg-black text-white' : 'bg-white text-gray-900 hover:bg-gray-50'"
+								class="pl__x"
+								:disabled="paymentEntries.length === 1"
+								:aria-label="`${__('Remove')} — ${__(entry.mode_of_payment)}`"
+								:title="__('Remove')"
+								@click="removePaymentEntry(entry)"
 							>
-								<span class="text-xs font-bold uppercase tracking-wider">{{ __('Write Off Remaining') }}</span>
-								<span class="font-mono text-sm font-bold">{{ formatCurrency(remainingAmount) }}</span>
+								<WaIcon name="x" />
 							</button>
 						</div>
 					</div>
-				</div>
-				<!-- End Left Column -->
 
-				<!-- Right Column (3/5): Payment Methods + Quick Amounts + Numpad -->
-				<div
-					ref="rightColumnRef"
-					:class="[
-						'lg:col-span-3 bg-gray-50 rounded-none border border-gray-300 flex flex-col overflow-hidden',
-						isSmallMobile ? 'p-0' : 'p-0'
-					]"
-					:style="isMobileView ? {} : { minHeight: rightColumnMinHeight }"
-				>
-					<!-- Scrollable top section: payment methods + quick amounts + numpad -->
-					<div :class="['flex-1 overflow-y-auto', isSmallMobile ? 'p-1.5' : 'p-2 lg:p-3']">
-					<!-- Payment Methods -->
-					<div :class="isSmallMobile ? 'mb-1' : 'mb-1.5 lg:mb-3'">
-						<div :class="['flex items-center justify-between', isSmallMobile ? 'mb-0.5' : 'mb-1 lg:mb-2']">
-							<div :class="['text-start font-semibold text-gray-500 uppercase tracking-wide', isSmallMobile ? 'text-[10px]' : 'text-xs']">{{ __('Payment Method') }}</div>
-							<!-- Clear All Payments Button -->
-							<button
-								v-if="paymentEntries.length > 0"
-								@click="clearAll"
-								:class="['text-red-500 hover:text-red-700 hover:bg-red-50 rounded-none border border-transparent transition-colors', isSmallMobile ? 'p-1' : 'p-1.5']"
-								:title="__('Clear all payments')"
-							>
-								<svg :class="isSmallMobile ? 'w-4 h-4' : 'w-5 h-5'" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
-								</svg>
-							</button>
-						</div>
-						<div v-if="loadingPaymentMethods" class="flex items-center gap-2">
-							<div :class="['animate-spin rounded-full border-b-2 border-blue-500', isSmallMobile ? 'h-4 w-4' : 'h-5 w-5']"></div>
-							<span :class="['text-gray-500', isSmallMobile ? 'text-xs' : 'text-sm']">{{ __('Loading...') }}</span>
-						</div>
-						<div v-else-if="filteredPaymentMethods.length > 0" :class="['flex flex-wrap', isSmallMobile ? 'gap-1' : 'gap-1.5 lg:gap-2']">
-							<button
-								v-for="method in filteredPaymentMethods"
-								:key="method.mode_of_payment"
-								@pointerdown="onPaymentMethodDown(method, $event)"
-								@pointerup="onPaymentMethodUp(method)"
-								@pointerleave="onPaymentMethodCancel"
-								@pointercancel="onPaymentMethodCancel"
-								:disabled="isWalletPaymentMethod(method.mode_of_payment) && availableWalletBalance <= 0 && getMethodTotal(method.mode_of_payment) === 0"
-								:class="[
-									'inline-flex items-center rounded-none border transition-all font-semibold select-none touch-none',
-									isSmallMobile ? 'gap-0.5 px-1.5 h-7 text-[10px]' : 'gap-1 lg:gap-2 px-2.5 lg:px-4 h-8 text-xs lg:h-11 lg:text-sm',
-									lastSelectedMethod?.mode_of_payment === method.mode_of_payment
-										? 'border-black bg-black text-white'
-										: isWalletPaymentMethod(method.mode_of_payment) && availableWalletBalance <= 0
-											? 'border-gray-200 bg-gray-100 text-gray-400 cursor-not-allowed opacity-60'
-											: 'border-gray-300 bg-white hover:bg-gray-50 text-gray-900'
-								]"
-							>
-								<span class="truncate max-w-[80px] lg:max-w-none">{{ __(method.mode_of_payment) }}</span>
-								<!-- Wallet Balance Badge -->
-								<span v-if="isWalletPaymentMethod(method.mode_of_payment) && walletInfo.wallet_enabled"
-									:class="['font-bold rounded-none', isSmallMobile ? 'text-[8px] px-1 py-0.5' : 'text-[10px] px-1.5 py-0.5', lastSelectedMethod?.mode_of_payment === method.mode_of_payment ? 'text-black bg-white' : 'text-gray-700 bg-gray-200']">
-									{{ formatCurrency(availableWalletBalance) }}
-								</span>
-								<!-- Payment Amount Badge -->
-								<span v-if="getMethodTotal(method.mode_of_payment) > 0"
-									:class="['font-bold rounded-none border', isSmallMobile ? 'text-[8px] px-0.5 py-0.5' : 'text-xs px-1 py-0.5', lastSelectedMethod?.mode_of_payment === method.mode_of_payment ? 'text-black bg-white border-white' : 'text-white bg-black border-black']">
-									{{ formatCurrency(getMethodTotal(method.mode_of_payment)) }}
-								</span>
-							</button>
-							<!-- Credit Balance as Payment Method -->
-							<button
-								v-if="customerCreditEnabled && (remainingAvailableCredit > 0 || getMethodTotal('Customer Credit') > 0)"
-								@click="applyCustomerCredit"
-								:disabled="remainingAmount === 0 || remainingAvailableCredit === 0"
-								:class="[
-									'inline-flex items-center rounded-none border transition-all font-semibold',
-									isSmallMobile ? 'gap-0.5 px-1.5 h-7 text-[10px]' : 'gap-1 lg:gap-2 px-2.5 lg:px-4 h-8 text-xs lg:h-11 lg:text-sm',
-									remainingAmount === 0 || remainingAvailableCredit === 0 ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
-									getMethodTotal('Customer Credit') > 0
-										? 'border-black bg-black text-white'
-										: 'border-gray-300 bg-white hover:bg-gray-50 text-gray-900'
-								]"
-							>
-								<span class="truncate">{{ __('Credit Balance') }}</span>
-								<span v-if="getMethodTotal('Customer Credit') > 0"
-									:class="['font-bold rounded-none border', isSmallMobile ? 'text-[8px] px-0.5 py-0.5' : 'text-xs px-1 py-0.5', lastSelectedMethod?.mode_of_payment === 'Customer Credit' ? 'text-black bg-white border-white' : 'text-white bg-black border-black']">
-									{{ formatCurrency(getMethodTotal('Customer Credit')) }}
-								</span>
-							</button>
-						</div>
-						<div v-else :class="['text-gray-500', isSmallMobile ? 'text-xs' : 'text-sm']">{{ __('No payment methods available') }}</div>
+					<button
+						v-if="canWriteOff"
+						type="button"
+						:class="['btn', 'py-wo', applyWriteOff && 'is-on']"
+						:aria-pressed="applyWriteOff"
+						@click="applyWriteOff = !applyWriteOff"
+					>
+						<WaIcon :name="applyWriteOff ? 'tick' : 'minus'" />
+						<span>{{ __("Write Off") }} <b class="num">{{ money(remainingAmount) }}</b></span>
+						<small>{{ __("Max") }} <span class="num">{{ money(writeOffLimit) }}</span></small>
+					</button>
 
-						<!-- Exact Amount Mode Info Banner -->
-						<div v-if="isExactAmountModeActive && paymentEntries.length > 0 && hasNonCashPayment"
-							:class="['mt-2 p-2 rounded-none border', !isExactAmountValid ? 'bg-red-50 border-red-500' : 'bg-green-50 border-green-600']">
-							<div class="flex items-center gap-2">
-								<svg v-if="!isExactAmountValid" class="w-4 h-4 flex-shrink-0 text-red-500" fill="currentColor" viewBox="0 0 20 20">
-									<path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/>
-								</svg>
-								<svg v-else class="w-4 h-4 flex-shrink-0 text-green-500" fill="currentColor" viewBox="0 0 20 20">
-									<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-								</svg>
-								<span :class="['text-xs font-semibold', !isExactAmountValid ? 'text-red-700' : 'text-green-700']">
-									{{ !isExactAmountValid ? __('Total must equal invoice amount') : __('Payment amount is correct') }}
-								</span>
-							</div>
-						</div>
-					</div>
+					<p class="p2err" role="alert">{{ problem }}</p>
 
-					<!-- Quick Amounts Area (Desktop) - Consistent layout for all payment methods -->
-					<div v-if="lastSelectedMethod && remainingAmount > 0" class="hidden lg:block" :class="isCompactMode ? 'mb-2' : 'mb-3'">
-						<div class="text-start text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
-							{{ (isExactAmountModeActive && !isCashPaymentMethod(lastSelectedMethod))
-								? __('Exact amount only')
-								: __('Quick amounts for {0}', [__(lastSelectedMethod.mode_of_payment)])
-							}}
-						</div>
-						<div class="grid grid-cols-4 gap-1.5">
-							<button
-								v-for="amount in quickAmounts"
-								:key="amount"
-								@click="addCustomPayment(lastSelectedMethod, amount)"
-								:disabled="isQuickAmountDisabled(amount)"
-								:class="[
-									'font-bold rounded-none border transition-all',
-									isCompactMode ? 'px-2 py-2 text-sm' : 'px-2 py-2 text-sm',
-									isQuickAmountDisabled(amount)
-										? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
-										: 'bg-white border-gray-300 hover:bg-gray-50 text-gray-900 active:bg-gray-200'
-								]"
-							>
-								{{ formatCurrency(amount) }}
-							</button>
-						</div>
-					</div>
-					<div v-else-if="!lastSelectedMethod && remainingAmount > 0" class="hidden lg:block" :class="['bg-gray-100 border border-gray-300 rounded-none text-center', isCompactMode ? 'mb-2 p-2' : 'mb-3 p-3 lg:p-2']">
-						<p class="text-xs font-medium text-gray-600">{{ __('Select a payment method to start') }}</p>
-					</div>
-
-					<!-- Mobile Payment Section - Dynamic & Responsive -->
-					<div class="lg:hidden flex flex-col" :class="isSmallMobile ? 'gap-1' : 'gap-1.5'">
-						<!-- Mobile Quick Amounts + Custom Input (consistent layout for all payment methods) -->
-						<div v-if="lastSelectedMethod && remainingAmount > 0" :class="['space-y-1 flex-shrink-0', isSmallMobile ? 'mb-1' : 'mb-1.5']">
-							<!-- Quick Amounts Row (4 columns, responsive sizing) -->
-							<div class="grid grid-cols-4" :class="isSmallMobile ? 'gap-0.5' : 'gap-1'">
+					<div class="py-entry">
+						<div class="py-aside">
+							<div v-if="quickButtons.length" class="py-quick" role="group" :aria-label="__('Quick amounts for {0}', [activeLabel])">
 								<button
-									v-for="amount in quickAmounts"
-									:key="amount"
-									@click="addCustomPayment(lastSelectedMethod, amount)"
-									:disabled="isQuickAmountDisabled(amount)"
-									:class="[
-										'font-bold rounded-none border transition-colors',
-										isSmallMobile ? 'py-1 text-[10px]' : 'py-1.5 text-xs',
-										isQuickAmountDisabled(amount)
-											? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
-											: 'bg-white border-gray-300 text-gray-900 active:bg-gray-100'
-									]"
+									v-for="q in quickButtons"
+									:key="q.amount"
+									type="button"
+									:class="['py-q', 'num', q.exact && 'py-q--exact']"
+									@mousedown.prevent
+									@click="onQuickAmount(q)"
 								>
-									{{ formatCurrency(amount) }}
+									<small v-if="q.exact">{{ __("Exact") }}</small>{{ amountLabel(q.amount) }}
 								</button>
 							</div>
 
-							<!-- Custom Amount Row (disabled for non-cash when exact amount mode is active) -->
-							<div :class="['flex', isSmallMobile ? 'gap-0.5' : 'gap-1']">
-								<div class="relative flex-1">
-									<span :class="[
-										'absolute start-2 top-1/2 -translate-y-1/2',
-										isSmallMobile ? 'text-[10px]' : 'text-xs',
-										isExactAmountModeActive && !isCashPaymentMethod(lastSelectedMethod) ? 'text-gray-300' : 'text-gray-400'
-									]">{{ currencySymbol }}</span>
-									<input
-										v-model="mobileCustomAmount"
-										type="number"
-										inputmode="decimal"
-										:placeholder="isExactAmountModeActive && !isCashPaymentMethod(lastSelectedMethod) ? __('Exact amount only') : __('Custom')"
-										min="0"
-										step="0.01"
-										:disabled="isExactAmountModeActive && !isCashPaymentMethod(lastSelectedMethod)"
-										:class="[
-											'w-full border rounded-none focus:outline-none font-semibold focus:border-black',
-											isSmallMobile ? 'h-7 ps-5 pe-1.5 text-xs' : 'h-8 ps-6 pe-2 text-sm',
-											isExactAmountModeActive && !isCashPaymentMethod(lastSelectedMethod)
-												? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
-												: 'bg-white border-gray-300 focus:border-black'
-										]"
-									/>
+							<!-- Additional discount on the whole invoice -->
+							<div v-if="settingsStore.allowAdditionalDiscount && subtotal > 0" class="py-line py-disc">
+								<label class="py-line__l" :for="discountId">{{ __("Additional Discount") }}</label>
+								<div class="py-disc__row">
+									<div class="field">
+										<input
+											:id="discountId"
+											v-model.number="localAdditionalDiscount"
+											class="num"
+											type="number"
+											inputmode="decimal"
+											min="0"
+											step="any"
+											:max="additionalDiscountType === 'percentage' ? 100 : subtotal"
+											placeholder="0"
+											@focus="$event.target.select()"
+											@input="handleAdditionalDiscountChange"
+											@keydown.up.prevent="incrementDiscount"
+											@keydown.down.prevent="decrementDiscount"
+											@keydown.enter.prevent.stop="focusActiveAmount"
+										/>
+									</div>
+									<div class="seg" role="group" :aria-label="__('Additional Discount')">
+										<button
+											type="button"
+											:class="{ 'is-on': additionalDiscountType === 'percentage' }"
+											:aria-pressed="additionalDiscountType === 'percentage'"
+											:aria-label="__('Percentage')"
+											@click="setDiscountType('percentage')"
+										>%</button>
+										<button
+											type="button"
+											:class="{ 'is-on': additionalDiscountType === 'amount' }"
+											:aria-pressed="additionalDiscountType === 'amount'"
+											:aria-label="__('Amount')"
+											@click="setDiscountType('amount')"
+										>{{ currencySymbol }}</button>
+									</div>
 								</div>
-								<button
-									@click="addMobileCustomPayment"
-									:disabled="(isExactAmountModeActive && !isCashPaymentMethod(lastSelectedMethod)) || !mobileCustomAmount || mobileCustomAmount <= 0"
-									:class="[
-										'font-semibold rounded-none border border-black transition-all flex-shrink-0',
-										isSmallMobile ? 'h-7 px-2 text-[10px]' : 'h-8 px-3 text-xs',
-										(isExactAmountModeActive && !isCashPaymentMethod(lastSelectedMethod)) || !mobileCustomAmount || mobileCustomAmount <= 0
-											? 'bg-gray-100 border-gray-200 text-gray-400'
-											: 'bg-black text-white active:bg-gray-900'
-									]"
-								>
-									{{ __('Add') }}
-								</button>
-							</div>
-						</div>
-
-						<!-- Mobile: Select payment method prompt -->
-						<div v-else-if="!lastSelectedMethod && remainingAmount > 0"
-							:class="['bg-gray-100 border border-gray-300 rounded-none text-center', isSmallMobile ? 'p-1.5 mb-1' : 'p-2 mb-1.5']">
-							<p :class="isSmallMobile ? 'text-[10px]' : 'text-xs'" class="text-gray-600 font-medium">{{ __('Select a payment method') }}</p>
-						</div>
-
-						<!-- Mobile Action Buttons - Always visible at bottom -->
-						<div :class="['flex-shrink-0', isSmallMobile ? 'space-y-1' : 'space-y-1.5']">
-							<!-- Two buttons side by side when both needed -->
-							<div v-if="lastSelectedMethod && remainingAmount > 0 && allowCreditSale && paymentEntries.length === 0"
-								class="grid grid-cols-2" :class="isSmallMobile ? 'gap-1' : 'gap-1.5'">
-								<!-- Pay Full Amount Button -->
-								<button
-									@click="addCustomPayment(lastSelectedMethod, remainingAmount)"
-									:class="[
-										'font-bold rounded-none bg-black text-white active:bg-gray-900 border border-black flex items-center justify-center',
-										mobileButtonSize.height, mobileButtonSize.text, mobileButtonSize.gap
-									]"
-								>
-									<svg :class="mobileButtonSize.icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/>
-									</svg>
-									<span class="truncate">{{ formatCurrency(remainingAmount) }}</span>
-								</button>
-								<!-- Pay on Account Button -->
-								<button
-									@click="addCreditAccountPayment"
-									:disabled="isSubmitting"
-									:class="[
-										'font-semibold rounded-none border border-black flex items-center justify-center',
-										isSubmitting
-											? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-											: 'bg-white text-gray-900 active:bg-gray-100',
-										mobileButtonSize.height, mobileButtonSize.text, mobileButtonSize.gap
-									]"
-								>
-									<svg v-if="isSubmitting" :class="mobileButtonSize.icon" class="animate-spin" fill="none" viewBox="0 0 24 24">
-										<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-										<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-									</svg>
-									<svg v-else :class="mobileButtonSize.icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-									</svg>
-									<span class="truncate">{{ isSubmitting ? __('Processing...') : __('On Account') }}</span>
-								</button>
+								<small v-if="localAdditionalDiscount > 0" class="py-disc__v num">−{{ money(calculatedAdditionalDiscount) }}</small>
 							</div>
 
-							<!-- Single Pay button (when no credit sale option) -->
-							<button
-								v-else-if="lastSelectedMethod && remainingAmount > 0"
-								@click="addCustomPayment(lastSelectedMethod, remainingAmount)"
-								:disabled="isSubmitting"
-								:class="[
-									'w-full font-bold rounded-none flex items-center justify-center border',
-									isSubmitting
-										? 'bg-gray-400 text-white cursor-not-allowed border-gray-400'
-										: 'bg-black text-white active:bg-gray-900 border-black',
-									mobileButtonSize.height, mobileButtonSize.text, mobileButtonSize.gap
-								]"
-							>
-								<svg :class="mobileButtonSize.icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/>
-								</svg>
-								<span>{{ __('Pay') }} {{ formatCurrency(remainingAmount) }}</span>
-							</button>
+							<label class="py-line py-note">
+								<span class="py-line__l">{{ __("Remarks") }}</span>
+								<textarea v-model="remarks" rows="1" :placeholder="__('Add invoice remarks here')"></textarea>
+							</label>
+						</div>
 
-							<!-- Complete Payment Button -->
+						<div class="py-pad" role="group" :aria-label="__('Enter Amount')">
 							<button
-								v-if="(remainingAmount === 0 || (applyWriteOff && canWriteOff)) && totalPaid > 0"
-								@click="completePayment"
-								:disabled="isSubmitting || !canComplete"
-								:class="[
-									'w-full font-bold rounded-none flex items-center justify-center border',
-									isSubmitting
-										? 'bg-gray-400 text-white cursor-not-allowed border-gray-400'
-										: 'bg-black text-white active:bg-gray-900 border-black',
-									mobileButtonSize.height, mobileButtonSize.text, mobileButtonSize.gap
-								]"
+								v-for="k in padKeys"
+								:key="k.key"
+								type="button"
+								:class="k.cls"
+								:aria-label="k.label"
+								@mousedown.prevent
+								@click="pressKey(k.key)"
 							>
-								<svg v-if="isSubmitting" :class="mobileButtonSize.icon" class="animate-spin" fill="none" viewBox="0 0 24 24">
-									<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-									<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-								</svg>
-								<svg v-else :class="mobileButtonSize.icon" fill="currentColor" viewBox="0 0 20 20">
-									<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-								</svg>
-								<span>{{ isSubmitting ? __('Processing...') : __('Complete Payment') }}</span>
+								<WaIcon v-if="k.icon" :name="k.icon" size="md" /><template v-else>{{ k.key }}</template>
+							</button>
+							<button type="button" class="py-fill" :disabled="!activeEntry" @mousedown.prevent @click="fillRemaining">
+								<WaIcon name="fill" /><span>{{ __("Fill the rest") }}</span><kbd class="py-m__k">F5</kbd>
 							</button>
 						</div>
 					</div>
-					<!-- End Mobile Payment Section -->
+				</section>
 
-					<!-- Numeric Keypad (Desktop only) -->
-					<div class="hidden lg:block bg-white border border-gray-200">
-						<!-- Amount Display -->
-						<div class="bg-white border-b-2 border-black px-4 pt-3 pb-4">
-							<!-- Top row: label + method hint -->
-							<div class="flex items-center justify-center mb-2">
-								<span class="text-[10px] font-medium text-gray-500 uppercase ">{{ __('Enter Amount') }}</span>
-							</div>
-							<!-- Amount row: currency + value -->
-							<div dir="ltr" class="flex items-baseline justify-center gap-1.5">
-								<!-- <span class="text-lg font-bold text-gray-400 leading-none">{{ currencySymbol }}</span> -->
-								<span class="font-mono font-black text-gray-900 text-3xl leading-none tracking-tight">{{ numpadFormattedDisplay }}</span>
-							</div>
-						</div>
-
-						<!-- Keypad Grid (4 columns) — always LTR so 7/4/1 stay on left in RTL too -->
-						<div dir="ltr" class="grid grid-cols-4 gap-[1px] bg-gray-200">
-							<!-- Row 1: 7, 8, 9, Backspace -->
-							<button
-								v-for="num in ['7', '8', '9']"
-								:key="num"
-								@click="numpadInput(num)"
-								:class="[isCompactMode ? 'h-12' : 'h-14', 'text-2xl font-semibold bg-white hover:bg-gray-50 text-gray-900 transition-colors active:bg-gray-100 touch-manipulation select-none']"
-							>
-								{{ num }}
-							</button>
-							<button
-								@click="numpadBackspace"
-								:class="[isCompactMode ? 'h-12' : 'h-14', 'text-lg font-semibold bg-white hover:bg-red-50 text-red-500 transition-colors active:bg-red-100 flex items-center justify-center touch-manipulation select-none']"
-							>
-								<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 001.414.586H19a2 2 0 002-2V7a2 2 0 00-2-2h-8.172a2 2 0 00-1.414.586L3 12z"/>
-								</svg>
-							</button>
-
-							<!-- Row 2: 4, 5, 6, Clear -->
-							<button
-								v-for="num in ['4', '5', '6']"
-								:key="num"
-								@click="numpadInput(num)"
-								:class="[isCompactMode ? 'h-12' : 'h-14', 'text-2xl font-semibold bg-white hover:bg-gray-50 text-gray-900 transition-colors active:bg-gray-100 touch-manipulation select-none']"
-							>
-								{{ num }}
-							</button>
-							<button
-								@click="numpadClear"
-								:class="[isCompactMode ? 'h-12' : 'h-14', 'text-lg font-bold bg-white hover:bg-orange-50 text-orange-500 transition-colors active:bg-orange-100 touch-manipulation select-none']"
-							>
-								C
-							</button>
-
-							<!-- Row 3: 1, 2, 3, Add (spans 2 rows) -->
-							<button
-								v-for="num in ['1', '2', '3']"
-								:key="num"
-								@click="numpadInput(num)"
-								:class="[isCompactMode ? 'h-12' : 'h-14', 'text-2xl font-semibold bg-white hover:bg-gray-50 text-gray-900 transition-colors active:bg-gray-100 touch-manipulation select-none']"
-							>
-								{{ num }}
-							</button>
-							<button
-								@click="numpadAddPayment"
-								:disabled="!numpadValue || numpadValue <= 0 || !lastSelectedMethod"
-								:class="[
-									'row-span-2 text-base font-bold transition-colors touch-manipulation select-none flex flex-col items-center justify-center gap-1',
-									!numpadValue || numpadValue <= 0 || !lastSelectedMethod
-										? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-										: 'bg-black hover:bg-gray-900 text-white active:bg-black'
-								]"
-							>
-								<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"/>
-								</svg>
-								<span class="text-xs font-bold uppercase tracking-wider">{{ __('Add') }}</span>
-							</button>
-
-							<!-- Row 4: 00, 0, . -->
-							<button
-								@click="numpadInput('00')"
-								:class="[isCompactMode ? 'h-12' : 'h-14', 'text-2xl font-semibold bg-white hover:bg-gray-50 text-gray-900 transition-colors active:bg-gray-100 touch-manipulation select-none']"
-							>
-								00
-							</button>
-							<button
-								@click="numpadInput('0')"
-								:class="[isCompactMode ? 'h-12' : 'h-14', 'text-2xl font-semibold bg-white hover:bg-gray-50 text-gray-900 transition-colors active:bg-gray-100 touch-manipulation select-none']"
-							>
-								0
-							</button>
-							<button
-								@click="numpadInput('.')"
-								:disabled="numpadDisplay.includes('.')"
-								:class="[
-									isCompactMode ? 'h-12' : 'h-14', 'text-2xl font-semibold transition-colors touch-manipulation select-none',
-									numpadDisplay.includes('.')
-										? 'bg-gray-100 text-gray-400 cursor-not-allowed'
-										: 'bg-white hover:bg-gray-50 text-gray-900 active:bg-gray-100'
-								]"
-							>
-								.
-							</button>
-						</div>
-					</div>
-
-					</div>
-					<!-- End scrollable section -->
-
-					<!-- Action Buttons - ALWAYS pinned at bottom (Desktop only) -->
-					<div class="hidden lg:flex items-center gap-2 p-3 bg-white border-t border-gray-200 mt-0">
-						<!-- Pay on Account Button (if credit sales enabled) -->
-						<button
-							v-if="allowCreditSale"
-							@click="addCreditAccountPayment"
-							:disabled="paymentEntries.length > 0 || isSubmitting"
-							:class="[
-								'flex-1 inline-flex items-center justify-center gap-2 transition-colors focus:outline-none border',
-								dynamicButtonHeight, 'text-sm font-semibold px-4 rounded-none',
-								paymentEntries.length > 0 || isSubmitting
-									? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
-									: 'bg-white border-gray-300 text-gray-900 hover:bg-gray-50 active:bg-gray-100'
-							]"
-						>
-							<svg v-if="isSubmitting" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-								<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-								<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-							</svg>
-							<svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-							</svg>
-							<span>{{ isSubmitting ? __('Processing...') : __('Pay on Account') }}</span>
-						</button>
-
-						<!-- Complete/Partial Payment Button -->
-						<button
-							@click="completePayment"
-							:disabled="!canComplete || isSubmitting"
-							:class="[
-								'flex-1 inline-flex items-center justify-center gap-2 transition-colors focus:outline-none border',
-								dynamicButtonHeight, 'text-sm font-semibold px-5 rounded-none',
-								!canComplete || isSubmitting
-									? 'bg-gray-400 border-gray-400 text-white cursor-not-allowed'
-									: 'bg-black border-black text-white hover:bg-gray-900 active:bg-black'
-							]"
-						>
-							<svg v-if="isSubmitting" class="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-								<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-								<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-							</svg>
-							<svg v-else class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-								<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
-							</svg>
-							<span>{{ isSubmitting ? __('Processing...') : paymentButtonText }}</span>
-						</button>
-					</div>
-					<!-- End pinned action buttons -->
-				</div>
-				<!-- End Right Column -->
-			</div>
-			<!-- End Two Column Layout -->
-			</template>
-	</Dialog>
-
-	<!-- Nested Radix Dialog for overpayment confirmation -->
-	<Dialog
-		v-model="overpayConfirmVisible"
-		:options="{ size: 'xs' }"
-	>
-		<template #body>
-			<div class="p-5">
-				<div class="flex items-start gap-3 mb-4">
-					<div class="w-9 h-9 rounded-none flex items-center justify-center flex-shrink-0 mt-0.5 bg-amber-50 border border-amber-200">
-						<svg class="w-5 h-5 text-amber-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126ZM12 15.75h.007v.008H12v-.008Z" />
-						</svg>
-					</div>
-					<div class="min-w-0">
-						<h3 class="text-sm font-bold text-gray-900 uppercase tracking-wider">{{ overpayConfirmTitle }}</h3>
-						<p class="text-sm text-gray-500 mt-1 leading-relaxed">{{ overpayConfirmMessage }}</p>
-					</div>
-				</div>
-				<div class="flex gap-2.5 justify-end">
+				<footer class="dlg__foot py-foot">
+					<button type="button" class="btn" @click="close">{{ __("Back") }} <kbd class="kbd">Esc</kbd></button>
+					<p class="py-net">
+						<WaIcon :name="isOffline ? 'wifioff' : 'wifi'" />
+						{{ isOffline ? __("Offline. The invoice is saved on this device.") : __("Online") }}
+					</p>
 					<button
-						@click="resolveOverpayConfirm(false)"
-						class="px-4 py-1.5 rounded-none border border-black text-sm font-semibold text-gray-700 bg-white hover:bg-gray-50 active:bg-gray-100 transition-colors"
+						v-if="allowCreditSale"
+						type="button"
+						class="btn p2credit"
+						:disabled="hasUserPayment || isSubmitting"
+						@click="addCreditAccountPayment"
 					>
-						{{ __("Cancel") }}
+						<WaIcon name="receipt" />
+						<span>{{ isSubmitting ? __("Processing...") : __("Pay on Account") }}</span>
+						<kbd class="kbd">Alt+A</kbd>
 					</button>
 					<button
-						@click="resolveOverpayConfirm(true)"
-						class="px-4 py-1.5 rounded-none border border-black text-sm font-semibold text-white bg-black hover:bg-gray-900 active:bg-black transition-colors"
+						type="button"
+						class="btn btn--pri btn--lg py-done"
+						:disabled="!canComplete || isSubmitting"
+						@click="submitPayment"
 					>
-						{{ __("Continue") }}
+						<WaIcon name="tick" />{{ isSubmitting ? __("Processing...") : paymentButtonText }}
+						<kbd class="kbd kbd--on-dark">Enter</kbd>
 					</button>
-				</div>
+				</footer>
 			</div>
 		</template>
-	</Dialog>
+	</WaDialog>
+
+	<!-- Change larger than the invoice itself is usually a typing mistake -->
+	<WaDialog v-model="overpayConfirmVisible" :title="overpayConfirmTitle" class="py-confirm">
+		<p>{{ overpayConfirmMessage }}</p>
+		<template #foot>
+			<button type="button" class="btn" data-autofocus @click="resolveOverpayConfirm(false)">{{ __("Cancel") }}</button>
+			<button type="button" class="btn btn--pri" @click="resolveOverpayConfirm(true)">{{ __("Continue") }}</button>
+		</template>
+	</WaDialog>
 </template>
 
 <script setup>
@@ -1079,23 +428,25 @@ import { usePOSSettingsStore } from "@/stores/posSettings"
 import {
 	DEFAULT_CURRENCY,
 	formatCurrency as formatCurrencyUtil,
+	formatCurrencyNumber,
 	getCurrencySymbol,
 	roundCurrency,
 } from "@/utils/currency"
-import { getPaymentIcon } from "@/utils/payment"
 import { offlineWorker } from "@/utils/offline/workerClient"
 import { logger } from "@/utils/logger"
-import { Dialog, createResource, call } from "frappe-ui"
+import { createResource, call } from "frappe-ui"
 import { computed, ref, watch, nextTick } from "vue"
 import { useToast } from "@/composables/useToast"
-import { useLongPress } from "@/composables/useLongPress"
+import { useDisplay } from "@/composables/useDisplay"
 import { usePaymentNumpad } from "@/composables/usePaymentNumpad"
-import { useResponsivePayment } from "@/composables/useResponsivePayment"
 import { useQuickAmounts } from "@/composables/useQuickAmounts"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
 
 const log = logger.create("PaymentDialog")
 const settingsStore = usePOSSettingsStore()
 const { showWarning, showInfo } = useToast()
+const { isMobile, density } = useDisplay()
 
 const props = defineProps({
 	modelValue: Boolean,
@@ -1194,25 +545,22 @@ const show = computed({
 
 const paymentMethods = ref([])
 const loadingPaymentMethods = ref(false)
-const lastSelectedMethod = ref(null)
-const customAmount = ref("")
 
 const remarks = ref("")
+const summaryOpen = ref(false) // phone: invoice summary under the header
+const discountId = "pos-additional-discount"
 
-function removePaymentEntry(index) {
-	paymentEntries.value.splice(index, 1)
-	autoFillNumpad()
-}
+const CUSTOMER_CREDIT = "Customer Credit"
 
-function handlePaymentEntryChange(entry) {
-	// Prevent negative or invalid values
-	if (entry.amount < 0 || isNaN(entry.amount) || !entry.amount) {
-		entry.amount = 0
-	}
-	entry.amount = roundCurrency(entry.amount)
-	autoFillNumpad() // Recalculate remaining change and adjust the UI
-}
+/**
+ * Payment rows. `key` identifies a row on screen and is dropped from the payload.
+ * The dialog opens with one row on the default method holding the full amount, so a
+ * plain sale is a single press. Until the user changes it, that row follows the total.
+ */
 const paymentEntries = ref([])
+const activeKey = ref(null)
+const autoKey = ref(null)
+let lastKey = 0
 const customerCredit = ref([])
 const customerBalance = ref({
 	total_outstanding: 0,
@@ -1236,108 +584,21 @@ const deliveryDate = ref("")
 const today = new Date().toISOString().split("T")[0]
 const isSalesOrder = computed(() => props.targetDoctype === "Sales Order")
 
-// Column refs for height matching
-const rightColumnRef = ref(null)
-const rightColumnMinHeight = ref("auto")
+const rowsRef = ref(null)
 
-// Use responsive payment composable for viewport tracking and dynamic sizing
-const {
-	dynamicDialogSize,
-	isMobileView,
-	dialogContentMaxHeight,
-	dynamicLeftColumnHeight,
-	isCompactMode,
-	isSmallMobile,
-	dynamicGap,
-	dynamicTextSize,
-	dynamicButtonHeight,
-	mobileButtonSize,
-	dynamicNumpadSize,
-} = useResponsivePayment()
-
-// Calculate and sync column heights when dialog opens
-function syncColumnHeights() {
-	nextTick(() => {
-		if (rightColumnRef.value) {
-			const rightHeight = rightColumnRef.value.offsetHeight
-			// Preserve initial height to prevent shrinking when Quick Amounts is hidden
-			rightColumnMinHeight.value = `${rightHeight}px`
-		}
-	})
-}
-
-// Watch for dialog open to sync heights
-watch(
-	() => props.modelValue,
-	(isOpen) => {
-		if (isOpen) {
-			// Reset min height when dialog opens so we can measure fresh
-			rightColumnMinHeight.value = "auto"
-			// Small delay to ensure DOM is rendered
-			setTimeout(syncColumnHeights, 100)
-		}
-	},
-)
-
-// Handle Enter key from numpad keyboard input
-function handleNumpadEnter(value) {
-	if (value > 0 && lastSelectedMethod.value) {
-		numpadAddPayment()
-	} else if (
-		remainingAmount.value === 0 &&
-		totalPaid.value > 0 &&
-		canComplete.value
-	) {
-		// If fully paid and can complete, trigger complete payment
-		completePayment()
-	}
-}
-
-// Use numpad composable for keypad input handling with keyboard support
 const {
 	numpadDisplay,
-	numpadValue,
+	replaceNext,
+	typed,
 	numpadInput,
 	numpadBackspace,
-	numpadClear,
 	setNumpadValue,
 } = usePaymentNumpad({
-	isEnabled: computed(() => props.modelValue), // Only enabled when dialog is open
-	onEnter: handleNumpadEnter,
+	isEnabled: computed(() => props.modelValue && !overpayConfirmVisible.value),
+	onEnter: () => handleEnter(),
+	onChange: (value) => activeEntry.value && setAmount(activeEntry.value, value),
 	precision: computed(() => settingsStore.decimalPrecision),
 })
-
-// Format the numpad input as a currency number (thousands separated)
-// while preserving a trailing decimal point/digits during live input
-const numpadFormattedDisplay = computed(() => {
-	const raw = numpadDisplay.value
-	if (!raw) return (0).toFixed(settingsStore.decimalPrecision)
-	// Split on decimal point to preserve trailing '.' or decimal digits
-	const dotIdx = raw.indexOf('.')
-	const intPart = dotIdx === -1 ? raw : raw.slice(0, dotIdx)
-	const decPart = dotIdx === -1 ? '' : raw.slice(dotIdx) // includes the dot
-	const intNum = parseInt(intPart, 10)
-	const formatted = isNaN(intNum) ? intPart : intNum.toLocaleString('en-US')
-	return formatted + decPart
-})
-
-// Mobile custom amount state
-const mobileCustomAmount = ref("")
-
-function addMobileCustomPayment() {
-	const amount = Number.parseFloat(mobileCustomAmount.value)
-	if (amount > 0 && lastSelectedMethod.value) {
-		addCustomPayment(lastSelectedMethod.value, amount)
-		mobileCustomAmount.value = ""
-	}
-}
-
-function numpadAddPayment() {
-	if (numpadValue.value > 0 && lastSelectedMethod.value) {
-		addCustomPayment(lastSelectedMethod.value, numpadValue.value)
-		// numpadClear()
-	}
-}
 
 // Additional discount state
 const localAdditionalDiscount = ref(0)
@@ -1356,13 +617,8 @@ const paymentMethodsResource = createResource({
 	auto: false,
 	onSuccess(data) {
 		paymentMethods.value = data?.message || data || []
-		if (paymentMethods.value.length > 0) {
-			const defaultMethod = paymentMethods.value.find((m) => m.default)
-			lastSelectedMethod.value = defaultMethod || paymentMethods.value[0]
-		}
 		identifyWalletPaymentMethods()
-
-		autoFillNumpad()
+		if (props.modelValue && !paymentEntries.value.length) startPayment()
 	},
 })
 
@@ -1490,6 +746,8 @@ async function identifyWalletPaymentMethods() {
 					)
 				}
 			}
+			// The opening row was placed before we knew its method is a wallet
+			if (autoEntry.value && isWalletPaymentMethod(autoEntry.value.mode_of_payment)) startPayment()
 		}
 	} catch (error) {
 		log.error("[PaymentDialog] Error checking wallet payment methods:", error)
@@ -1741,11 +999,7 @@ async function loadPaymentMethods() {
 			)
 			if (cached && cached.length > 0) {
 				paymentMethods.value = cached
-				if (paymentMethods.value.length > 0) {
-					const defaultMethod = paymentMethods.value.find((m) => m.default)
-					lastSelectedMethod.value = defaultMethod || paymentMethods.value[0]
-				}
-				autoFillNumpad()
+				if (props.modelValue && !paymentEntries.value.length) startPayment()
 			}
 		} else {
 			// Load from server when online
@@ -1761,13 +1015,10 @@ async function loadPaymentMethods() {
 // Currency symbol for display
 const currencySymbol = computed(() => getCurrencySymbol(props.currency))
 
-const totalPaid = computed(() => {
-	const sum = paymentEntries.value.reduce(
-		(sum, entry) => sum + (entry.amount || 0),
-		0,
-	)
-	return roundCurrency(sum)
-})
+const totalPaid = computed(() => sumAmounts(paymentEntries.value))
+
+// Rows that carry money: an empty row is only a place to type
+const paidEntries = computed(() => paymentEntries.value.filter((entry) => entry.amount > 0))
 
 // Customer credit payment is enabled if either:
 // - allowCreditSale is enabled (allows going into debt AND using credit)
@@ -1824,84 +1075,12 @@ const canWriteOff = computed(() => {
 		props.writeOffLimit > 0 &&
 		remainingAmount.value > 0 &&
 		remainingAmount.value <= props.writeOffLimit &&
-		paymentEntries.value.length > 0
+		paidEntries.value.length > 0
 	)
 })
 
 // State to track if user wants to write off
 const applyWriteOff = ref(false)
-
-// Slide track ref for write-off slider
-const slideTrack = ref(null)
-
-// Slide position (0-100%)
-const slidePosition = ref(0)
-const isDragging = ref(false)
-
-// Watch applyWriteOff to sync with slidePosition
-watch(applyWriteOff, (newVal) => {
-	if (!isDragging.value) {
-		slidePosition.value = newVal ? 100 : 0
-	}
-})
-
-// Smooth slide to activate write-off
-const startSlide = (e) => {
-	e.preventDefault()
-	const track = slideTrack.value
-	if (!track) return
-
-	isDragging.value = true
-	const rect = track.getBoundingClientRect()
-	const trackWidth = rect.width
-	const handleWidth = 48 // w-12 = 3rem = 48px
-
-	const getX = (event) => {
-		if (event.touches && event.touches.length > 0) {
-			return event.touches[0].clientX - rect.left
-		}
-		return event.clientX - rect.left
-	}
-
-	const startX = getX(e)
-	const startPosition = slidePosition.value
-
-	const onMove = (event) => {
-		event.preventDefault()
-		const currentX = event.touches
-			? event.touches[0].clientX - rect.left
-			: event.clientX - rect.left
-		const deltaX = currentX - startX
-		const deltaPercent = (deltaX / (trackWidth - handleWidth)) * 100
-
-		let newPosition = startPosition + deltaPercent
-		newPosition = Math.max(0, Math.min(100, newPosition))
-		slidePosition.value = newPosition
-	}
-
-	const onEnd = () => {
-		isDragging.value = false
-
-		// Snap to activated or deactivated based on threshold
-		if (slidePosition.value > 40) {
-			slidePosition.value = 100
-			applyWriteOff.value = true
-		} else {
-			slidePosition.value = 0
-			applyWriteOff.value = false
-		}
-
-		document.removeEventListener("mousemove", onMove)
-		document.removeEventListener("mouseup", onEnd)
-		document.removeEventListener("touchmove", onMove)
-		document.removeEventListener("touchend", onEnd)
-	}
-
-	document.addEventListener("mousemove", onMove)
-	document.addEventListener("mouseup", onEnd)
-	document.addEventListener("touchmove", onMove, { passive: false })
-	document.addEventListener("touchend", onEnd)
-}
 
 // The amount to be written off (0 if not applying write-off)
 const writeOffAmount = computed(() => {
@@ -1936,7 +1115,7 @@ const isExactAmountModeActive = computed(() => {
 
 // Check if payment entries contain any cash payments
 const hasCashPayment = computed(() => {
-	return paymentEntries.value.some((entry) => {
+	return paidEntries.value.some((entry) => {
 		const method = paymentMethods.value.find(
 			(m) => m.mode_of_payment === entry.mode_of_payment,
 		)
@@ -1946,7 +1125,7 @@ const hasCashPayment = computed(() => {
 
 // Check if payment entries contain any non-cash payments
 const hasNonCashPayment = computed(() => {
-	return paymentEntries.value.some((entry) => {
+	return paidEntries.value.some((entry) => {
 		const method = paymentMethods.value.find(
 			(m) => m.mode_of_payment === entry.mode_of_payment,
 		)
@@ -1960,7 +1139,7 @@ const allowsOverpayment = computed(() => {
 	if (!isExactAmountModeActive.value) return true
 
 	// If no payments yet, default to allowing overpayment
-	if (paymentEntries.value.length === 0) return true
+	if (paidEntries.value.length === 0) return true
 
 	// Cash only: allows overpayment
 	if (hasCashPayment.value && !hasNonCashPayment.value) return true
@@ -1974,7 +1153,7 @@ const isExactAmountValid = computed(() => {
 	if (!isExactAmountModeActive.value) return true
 
 	// If no payments, it's valid (nothing to validate yet)
-	if (paymentEntries.value.length === 0) return true
+	if (paidEntries.value.length === 0) return true
 
 	// Cash only: always valid (allows overpayment)
 	if (hasCashPayment.value && !hasNonCashPayment.value) return true
@@ -1996,16 +1175,22 @@ const canComplete = computed(() => {
 
 	// If partial payment is allowed, can complete with any amount > 0
 	if (props.allowPartialPayment) {
-		return totalPaid.value > 0 && paymentEntries.value.length > 0
+		return totalPaid.value > 0 && paidEntries.value.length > 0
 	}
 
 	// If write-off is applied and covers the remaining amount, can complete
 	if (applyWriteOff.value && canWriteOff.value) {
-		return paymentEntries.value.length > 0
+		return paidEntries.value.length > 0
 	}
 
 	// Otherwise require full payment
-	return remainingAmount.value === 0 && paymentEntries.value.length > 0
+	return remainingAmount.value === 0 && paidEntries.value.length > 0
+})
+
+// Without cart items the dialog is collecting money for an existing invoice
+const completeLabel = computed(() => {
+	if (isSalesOrder.value) return __("Complete Sales Order")
+	return props.subtotal > 0 ? __("Complete Sale") : __("Complete Payment")
 })
 
 const paymentButtonText = computed(() => {
@@ -2014,53 +1199,387 @@ const paymentButtonText = computed(() => {
 		remainingAmount.value === 0 ||
 		(applyWriteOff.value && canWriteOff.value)
 	) {
-		return __("Complete Payment")
+		return completeLabel.value
 	}
 	if (props.allowPartialPayment && totalPaid.value > 0) {
 		return __("Partial Payment")
 	}
-	return __("Complete Payment")
+	return completeLabel.value
 })
 
-// Use quick amounts composable for smart amount suggestions
-// Cash methods show rounded/ceil amounts (physical denominations),
-// non-cash methods show the exact fractional amount
-const isLastMethodCash = computed(() => {
-	return (
-		!lastSelectedMethod.value || isCashPaymentMethod(lastSelectedMethod.value)
-	)
-})
-const { quickAmounts } = useQuickAmounts(remainingAmount, isLastMethodCash)
+// ===========================================
+// Payment rows
+// ===========================================
 
-// --- ADD THIS HELPER FUNCTION ---
-function autoFillNumpad() {
+const activeEntry = computed(() => paymentEntries.value.find((e) => e.key === activeKey.value) || null)
+const autoEntry = computed(() => paymentEntries.value.find((e) => e.key === autoKey.value) || null)
+
+function sumAmounts(entries) {
+	return roundCurrency(entries.reduce((sum, entry) => sum + (entry.amount || 0), 0))
+}
+
+/** What is left for a row once all the other rows are counted */
+function dueFor(entry) {
+	const others = sumAmounts(paymentEntries.value.filter((e) => e.key !== entry?.key))
+	return Math.max(0, roundCurrency(roundCurrency(props.grandTotal) - others))
+}
+
+function methodOf(entry) {
+	return paymentMethods.value.find((m) => m.mode_of_payment === entry?.mode_of_payment)
+}
+
+/** Wallet and customer credit can only pay up to their balance */
+function entryCap(entry) {
+	if (entry.is_customer_credit) return Math.max(0, totalAvailableCredit.value)
+	if (entry.is_wallet_payment) {
+		const others = paymentEntries.value.filter((e) => e.is_wallet_payment && e.key !== entry.key)
+		return Math.max(0, roundCurrency(walletInfo.value.wallet_balance - sumAmounts(others)))
+	}
+	return Number.POSITIVE_INFINITY
+}
+
+/** Cash is suggested in whole units, unless the total must match exactly */
+function suggestedAmount(entry) {
+	const due = dueFor(entry)
+	const mixedExact = isExactAmountModeActive.value && hasNonCashPayment.value
+	const amount = isCashPaymentMethod(methodOf(entry)) && !mixedExact ? Math.ceil(due) : due
+	return Math.min(amount, entryCap(entry))
+}
+
+// The untouched row follows the total (additional discount, wallet or credit added)
+watch(
+	() => autoEntry.value && suggestedAmount(autoEntry.value),
+	(amount) => {
+		if (!autoEntry.value || amount === autoEntry.value.amount) return
+		autoEntry.value.amount = amount
+		if (activeKey.value === autoKey.value) showActiveAmount()
+	},
+)
+
+/** Start over: one row on the default method with the full amount */
+function startPayment() {
+	paymentEntries.value = []
+	activeKey.value = null
+	autoKey.value = null
+	const preferred = paymentMethods.value.find((m) => m.default) || paymentMethods.value[0]
+	const method = isWalletPaymentMethod(preferred?.mode_of_payment)
+		? getDefaultNonWalletMethod() || preferred
+		: preferred
+	if (!method) return
+	const entry = appendEntry(methodEntry(method))
+	entry.amount = suggestedAmount(entry)
+	autoKey.value = entry.key
+	activate(entry)
+}
+
+function methodEntry(method) {
+	return {
+		mode_of_payment: method.mode_of_payment,
+		amount: 0,
+		type: method.type || __("Cash"),
+		is_wallet_payment: isWalletPaymentMethod(method.mode_of_payment),
+	}
+}
+
+function appendEntry(entry) {
+	paymentEntries.value.push({ ...entry, key: ++lastKey })
+	return paymentEntries.value[paymentEntries.value.length - 1]
+}
+
+function dropEntry(entry) {
+	paymentEntries.value = paymentEntries.value.filter((e) => e.key !== entry.key)
+	if (autoKey.value === entry.key) autoKey.value = null
+}
+
+function amountText(amount) {
+	return amount ? String(amount) : ""
+}
+
+function showActiveAmount() {
+	setNumpadValue(activeEntry.value?.amount || 0)
+	focusActiveAmount()
+}
+
+function focusActiveAmount() {
 	nextTick(() => {
-		if (remainingAmount.value <= 0) {
-			numpadClear()
-			mobileCustomAmount.value = ""
-		} else {
-			// Use the first quickAmount, fallback to raw remaining amount
-			const amountToFill =
-				quickAmounts.value && quickAmounts.value.length > 0
-					? quickAmounts.value[0]
-					: remainingAmount.value
-
-			setNumpadValue(amountToFill)
-			mobileCustomAmount.value = amountToFill.toFixed(
-				settingsStore.decimalPrecision,
-			)
-		}
+		const input = rowsRef.value?.querySelector(`[data-key="${activeKey.value}"]`)
+		// The method buttons are one scrolling strip on a phone
+		if (isMobile.value) document.querySelector(".pd3 .p2m.is-act")?.scrollIntoView({ block: "nearest", inline: "nearest" })
+		if (!input) return
+		input.focus({ preventScroll: true })
+		input.select()
 	})
 }
-// --------------------------------
-// Whether a quick amount button should be disabled in exact-amount mode
-// Non-cash methods can only pay the exact remaining — no rounding allowed
-function isQuickAmountDisabled(amount) {
-	return (
-		isExactAmountModeActive.value &&
-		!isCashPaymentMethod(lastSelectedMethod.value) &&
-		amount !== roundCurrency(remainingAmount.value)
-	)
+
+function activate(entry) {
+	activeKey.value = entry.key
+	showActiveAmount()
+}
+
+function moveActive(step) {
+	const at = paymentEntries.value.findIndex((e) => e.key === activeKey.value)
+	const next = paymentEntries.value[at + step]
+	if (next) activate(next)
+}
+
+/** The user set this amount: the row no longer follows the total */
+function setAmount(entry, value) {
+	if (autoKey.value === entry.key) autoKey.value = null
+	const amount = Math.max(0, roundCurrency(value))
+	const cap = entryCap(entry)
+	entry.amount = Math.min(amount, cap)
+	if (amount > cap) setNumpadValue(cap)
+}
+
+function onAmountFocus(entry, event) {
+	if (activeKey.value !== entry.key) activeKey.value = entry.key
+	setNumpadValue(entry.amount)
+	nextTick(() => event.target.select())
+}
+
+function onAmountInput(entry, event) {
+	activeKey.value = entry.key
+	typed(event.target.value)
+	// Vue leaves the field alone when the cleaned text did not change
+	if (event.target.value !== numpadDisplay.value) event.target.value = numpadDisplay.value
+}
+
+function onRowClick(entry, event) {
+	if (!event.target.closest("button, input")) activate(entry)
+}
+
+const padKeys = computed(() => {
+	const digit = (key) => ({ key, label: key, cls: "" })
+	const dot = settingsStore.decimalPrecision > 0
+	return [
+		..."789".split("").map(digit),
+		{ key: "back", icon: "back", label: __("Delete last digit"), cls: "py-kf" },
+		..."456".split("").map(digit),
+		{ key: "000", label: "000", cls: "py-kf" },
+		..."123".split("").map(digit),
+		{ key: "0", label: "0", cls: dot ? "py-k0 py-k0--dot" : "py-k0" },
+		...(dot ? [{ key: ".", label: ".", cls: "py-kd" }] : []),
+	]
+})
+
+function pressKey(key) {
+	if (!activeEntry.value) return
+	const input = rowsRef.value?.querySelector(`[data-key="${activeKey.value}"]`)
+	if (input && input === document.activeElement) {
+		replaceNext.value = input.value !== "" && input.selectionStart === 0 && input.selectionEnd === input.value.length
+	}
+	if (key === "back") numpadBackspace()
+	else numpadInput(key)
+	nextTick(() => {
+		if (!input) return
+		if (input !== document.activeElement) input.focus({ preventScroll: true })
+		replaceNext.value = false
+		input.setSelectionRange(input.value.length, input.value.length)
+	})
+}
+
+/** Give the active row everything that is still unpaid, to the last fraction */
+function fillRemaining() {
+	const entry = activeEntry.value
+	if (!entry) return
+	setAmount(entry, dueFor(entry))
+	showActiveAmount()
+}
+
+function removePaymentEntry(entry) {
+	if (paymentEntries.value.length < 2) return
+	const at = paymentEntries.value.findIndex((e) => e.key === entry.key)
+	dropEntry(entry)
+	const next = activeEntry.value || paymentEntries.value[Math.max(0, at - 1)]
+	activate(next)
+}
+
+/**
+ * Add a payment row. It takes what is still unpaid; when everything is covered
+ * already it takes over the share of the active row, so picking another method
+ * is enough to switch.
+ */
+function addEntry(draft) {
+	if (entryCap(draft) <= 0) {
+		showWarning(__("No redeemable points available"))
+		return
+	}
+	const source = autoEntry.value || (remainingAmount.value > 0 ? null : activeEntry.value)
+	const share = source ? dueFor(source) : remainingAmount.value
+	const entry = appendEntry(draft)
+	entry.amount = Math.min(share, entryCap(entry))
+
+	const rest = roundCurrency(share - entry.amount)
+	if (source) {
+		const wasAuto = autoKey.value === source.key
+		if (rest > 0) source.amount = rest
+		else dropEntry(source)
+		if (wasAuto && rest <= 0) {
+			autoKey.value = entry.key
+			entry.amount = suggestedAmount(entry)
+		}
+	}
+	activate(entry)
+	if (rest > 0) payRestWithNextMethod(entry, source)
+}
+
+/** The wallet or the credit did not cover everything: go on with another method */
+function payRestWithNextMethod(entry, source) {
+	const method = methodOf(source) || getDefaultNonWalletMethod()
+	if (!method) return
+	const mode = source?.mode_of_payment || method.mode_of_payment
+	const amount = remainingAmount.value || source?.amount || 0
+	if (source) activate(source)
+	else selectPaymentMethod(method)
+	if (entry.is_wallet_payment) {
+		showInfo(
+			__("Points applied: {0}. Please pay remaining {1} with {2}", [
+				formatCurrency(entry.amount),
+				formatCurrency(amount),
+				__(mode),
+			]),
+		)
+	}
+}
+
+// Method buttons: the profile's methods, then the customer's credit balance
+const methodButtons = computed(() => {
+	const buttons = filteredPaymentMethods.value.map((method) => {
+		const mode = method.mode_of_payment
+		const wallet = isWalletPaymentMethod(mode)
+		return {
+			key: mode,
+			label: __(mode),
+			icon: methodIcon(method, wallet),
+			total: getMethodTotal(mode),
+			active: activeEntry.value?.mode_of_payment === mode && !activeEntry.value.is_customer_credit,
+			available: wallet ? availableWalletBalance.value : null,
+			disabled: wallet && availableWalletBalance.value <= 0 && getMethodTotal(mode) === 0,
+			select: () => selectPaymentMethod(method),
+		}
+	})
+	const used = getMethodTotal(CUSTOMER_CREDIT)
+	if (customerCreditEnabled.value && (remainingAvailableCredit.value > 0 || used > 0)) {
+		buttons.push({
+			key: CUSTOMER_CREDIT,
+			label: __("Credit Balance"),
+			icon: "user",
+			total: used,
+			active: Boolean(activeEntry.value?.is_customer_credit),
+			available: remainingAvailableCredit.value,
+			disabled: false,
+			select: applyCustomerCredit,
+		})
+	}
+	return buttons
+})
+
+function methodIcon(method, wallet) {
+	if (wallet) return "gift"
+	const type = (method?.type || "").toLowerCase()
+	const name = (method?.mode_of_payment || "").toLowerCase()
+	if (type === "cash" || (!type && isCashPaymentMethod(method))) return "cash"
+	if (/card|visa|mada|بطاق|شبك|مدى|فيزا/.test(`${type} ${name}`)) return "card"
+	return "wallet"
+}
+
+function entryIcon(entry) {
+	return entry.is_customer_credit ? "user" : methodIcon(methodOf(entry), entry.is_wallet_payment)
+}
+
+// Quick amounts for the active row: cash gets rounded notes, other methods the exact amount
+const activeDue = computed(() => (activeEntry.value ? dueFor(activeEntry.value) : 0))
+const activeLabel = computed(() => (activeEntry.value ? __(activeEntry.value.mode_of_payment) : ""))
+const isActiveCash = computed(() => isCashPaymentMethod(methodOf(activeEntry.value)))
+const { quickAmounts } = useQuickAmounts(activeDue, isActiveCash)
+
+const quickButtons = computed(() => {
+	const entry = activeEntry.value
+	if (!entry || activeDue.value <= 0) return []
+	const exactOnly = isExactAmountModeActive.value && (!isActiveCash.value || hasNonCashPayment.value)
+	const cap = entryCap(entry)
+	return quickAmounts.value
+		.map((amount) => ({ amount, exact: amount === activeDue.value }))
+		.filter((q) => q.amount <= cap && (q.exact || !exactOnly))
+})
+
+/** With a single row, "Exact" also completes the sale */
+function onQuickAmount({ amount, exact }) {
+	setAmount(activeEntry.value, amount)
+	showActiveAmount()
+	if (exact && paymentEntries.value.length === 1 && canComplete.value) submitPayment()
+}
+
+const canReset = computed(() => paymentEntries.value.length > 1 || (paymentEntries.value.length === 1 && !autoEntry.value))
+
+// Pay on account is only for an invoice without payments; the amount we filled in does not count
+const hasUserPayment = computed(() => paidEntries.value.some((entry) => entry.key !== autoKey.value))
+
+// ===========================================
+// Header, state and keyboard
+// ===========================================
+
+const dialogTitle = computed(() => (isSalesOrder.value ? __("Complete Sales Order") : __("Payment window")))
+const customerLabel = computed(
+	() => props.customer?.customer_name || props.customer?.name || props.customer || "",
+)
+const itemCountLabel = computed(() =>
+	props.items.length === 1 ? __("1 item") : __("{0} items", [props.items.length]),
+)
+
+const problem = computed(() => {
+	if (!isSalesPersonValid.value) return __("Sales person is required")
+	if (!isExactAmountValid.value) return __("Total must equal invoice amount")
+	return ""
+})
+
+const status = computed(() => {
+	if (applyWriteOff.value && canWriteOff.value) {
+		return { tone: "ok", label: __("Write Off"), value: money(writeOffAmount.value) }
+	}
+	if (remainingAmount.value > 0) {
+		return { tone: "due", label: __("Remaining"), value: money(remainingAmount.value) }
+	}
+	if (changeAmount.value > 0) {
+		return allowsOverpayment.value
+			? { tone: "change", label: __("Change for the customer"), value: money(changeAmount.value) }
+			: { tone: "err", label: __("Overpayment"), value: money(changeAmount.value) }
+	}
+	if (canComplete.value) {
+		return { tone: "ok", label: __("Fully Paid"), value: __("Ready to complete"), icon: "tick" }
+	}
+	return {
+		tone: "err",
+		label: __("Fully Paid"),
+		value: totalPaid.value > 0 ? __("Details missing") : __("Enter Amount"),
+		icon: "warn",
+	}
+})
+
+function handleEnter() {
+	if (props.isSubmitting) return
+	if (canComplete.value && effectiveRemainingAmount.value === 0) {
+		submitPayment()
+		return
+	}
+	// A part payment is saved with its button, never by a stray Enter
+	showWarning(problem.value || `${__("Remaining")}: ${formatCurrency(remainingAmount.value)}`)
+}
+
+function onDialogKeydown(event) {
+	const digit = event.altKey && /^(?:Digit|Numpad)([1-9])$/.exec(event.code)
+	if (digit) {
+		const button = methodButtons.value[digit[1] - 1]
+		if (button && !button.disabled) button.select()
+	} else if (event.altKey && event.code === "KeyA") {
+		if (props.allowCreditSale && !hasUserPayment.value && !props.isSubmitting) addCreditAccountPayment()
+	} else if (event.altKey && event.key === "Backspace") {
+		if (activeEntry.value) removePaymentEntry(activeEntry.value)
+	} else if (event.key === "F5") {
+		fillRemaining()
+	} else return
+	event.preventDefault()
+	event.stopPropagation()
 }
 
 // Preload payment methods and sales persons when posProfile is set.
@@ -2115,11 +1634,7 @@ watch(show, (newVal) => {
 	if (newVal) {
 		// Reset state when dialog opens (but NOT customerBalance - it's pre-fetched)
 		remarks.value = props.remarks || ""
-		paymentEntries.value = []
-		customAmount.value = ""
-		autoFillNumpad()
-		mobileCustomAmount.value = ""
-		lastSelectedMethod.value = null
+		summaryOpen.value = false
 		customerCredit.value = []
 		// Refetch credit sources every time the dialog opens. The pre-fetch
 		// watcher only fires when customer/company changes, so reopening the
@@ -2150,12 +1665,8 @@ watch(show, (newVal) => {
 			posProfile: props.posProfile,
 		})
 
-		// Set default payment method if already loaded
-		if (paymentMethods.value.length > 0 && !lastSelectedMethod.value) {
-			const defaultMethod = paymentMethods.value.find((m) => m.default)
-			lastSelectedMethod.value = defaultMethod || paymentMethods.value[0]
-		}
-		autoFillNumpad()
+		// The default method with the full amount, if the methods are already loaded
+		startPayment()
 
 		if (creditEnabled) {
 			log.debug(
@@ -2181,16 +1692,18 @@ watch(show, (newVal) => {
 	}
 })
 
-// ===========================================
-// Payment Method Press Handler (Long Press Support)
-// Uses composable for clean, reusable press handling
-// ===========================================
-
-// Select payment method (tap action)
+/** Pick a method: go to its row, or add one */
 function selectPaymentMethod(method) {
-	lastSelectedMethod.value = method
 	log.debug("[PaymentDialog] Selected payment method:", method.mode_of_payment)
-	autoFillNumpad()
+	const existing = paymentEntries.value.find(
+		(e) => e.mode_of_payment === method.mode_of_payment && !e.is_customer_credit,
+	)
+	if (!existing) {
+		addEntry(methodEntry(method))
+		return
+	}
+	activate(existing)
+	if (!existing.amount) fillRemaining()
 }
 
 // Helper to get default non-wallet payment method
@@ -2216,147 +1729,7 @@ function getDefaultNonWalletMethod() {
 	)
 }
 
-// Helper to switch to next payment method after partial wallet payment
-function switchToNextPaymentMethod(partialAmount) {
-	const nextMethod = getDefaultNonWalletMethod()
-	if (nextMethod) {
-		lastSelectedMethod.value = nextMethod
-		// Pre-fill numpad with remaining amount for convenience
-		const newRemaining = roundCurrency(remainingAmount.value)
-		if (newRemaining > 0) {
-			setNumpadValue(newRemaining)
-			// Also set mobile custom amount
-			mobileCustomAmount.value = newRemaining.toFixed(
-				settingsStore.decimalPrecision,
-			)
-		}
-		showInfo(
-			__("Points applied: {0}. Please pay remaining {1} with {2}", [
-				formatCurrency(partialAmount),
-				formatCurrency(newRemaining),
-				__(nextMethod.mode_of_payment),
-			]),
-		)
-	}
-}
-
-// Consolidate payment entries: if a row with the same mode already exists,
-// add to it instead of creating a duplicate row.
-function _upsertPaymentEntry(method, amt) {
-	const existing = paymentEntries.value.find(
-		(e) =>
-			e.mode_of_payment === method.mode_of_payment && !e.is_customer_credit,
-	)
-	if (existing) {
-		existing.amount = roundCurrency((existing.amount || 0) + amt)
-	} else {
-		paymentEntries.value.push({
-			mode_of_payment: method.mode_of_payment,
-			amount: roundCurrency(amt),
-			type: method.type || __("Cash"),
-			is_wallet_payment: isWalletPaymentMethod(method.mode_of_payment),
-		})
-	}
-}
-
-// Quick add payment (long press action)
-function quickAddPayment(method) {
-	if (remainingAmount.value <= 0) return
-
-	lastSelectedMethod.value = method
-
-	let amt = remainingAmount.value
-	let isPartialWalletPayment = false
-
-	// Wallet payment validation: limit to available balance
-	if (isWalletPaymentMethod(method.mode_of_payment)) {
-		const walletAvailable = availableWalletBalance.value
-		if (walletAvailable <= 0) {
-			showWarning(__("No redeemable points available"))
-			return
-		}
-		if (amt > walletAvailable) {
-			// Limit payment to available redeemable points
-			amt = walletAvailable
-			isPartialWalletPayment = true
-		}
-	}
-
-	// Exact amount validation for non-cash payments
-	if (isExactAmountModeActive.value && !isCashPaymentMethod(method)) {
-		const currentNonCashTotal = paymentEntries.value
-			.filter((entry) => {
-				const m = paymentMethods.value.find(
-					(pm) => pm.mode_of_payment === entry.mode_of_payment,
-				)
-				return m && !isCashPaymentMethod(m) && !entry.is_customer_credit
-			})
-			.reduce((sum, entry) => sum + (entry.amount || 0), 0)
-
-		const maxAllowed = roundCurrency(props.grandTotal) - currentNonCashTotal
-
-		if (maxAllowed <= 0) {
-			showWarning(
-				__("Cannot add more non-cash payments. Use cash for overpayment."),
-			)
-			return
-		}
-
-		// For quick add (long press), always use exact remaining amount
-		amt = maxAllowed
-	}
-
-	// For mixed payments in exact amount mode, validate total doesn't exceed grand total
-	if (
-		isExactAmountModeActive.value &&
-		hasNonCashPayment.value &&
-		isCashPaymentMethod(method)
-	) {
-		const maxAllowed = roundCurrency(props.grandTotal) - totalPaid.value
-		if (maxAllowed <= 0) {
-			showInfo(__("Invoice fully paid. No additional payment needed."))
-			return
-		}
-		// For quick add (long press), use exact remaining to complete payment
-		amt = maxAllowed
-	}
-
-	_upsertPaymentEntry(method, roundCurrency(amt))
-	log.debug("[PaymentDialog] Long press payment added:", method.mode_of_payment)
-
-	// If this was a partial wallet payment, switch to another payment method
-	if (isPartialWalletPayment) {
-		nextTick(() => {
-			switchToNextPaymentMethod(amt)
-		})
-	}
-}
-
-// Initialize long press composable with callbacks
-const {
-	onPointerDown: handlePointerDown,
-	onPointerUp: handlePointerUp,
-	onPointerCancel: handlePointerCancel,
-} = useLongPress({
-	duration: 500,
-	onTap: selectPaymentMethod,
-	onLongPress: quickAddPayment,
-})
-
-// Wrapper handlers to pass method to composable
-function onPaymentMethodDown(method, event) {
-	handlePointerDown(event, method)
-}
-
-function onPaymentMethodUp(method) {
-	handlePointerUp(method)
-}
-
-function onPaymentMethodCancel() {
-	handlePointerCancel()
-}
-
-// Overpayment confirmation via nested Radix Dialog (no Teleport / pointer-events hacks)
+// Overpayment confirmation
 const overpayConfirmVisible = ref(false)
 const overpayConfirmTitle = ref("")
 const overpayConfirmMessage = ref("")
@@ -2378,7 +1751,7 @@ function resolveOverpayConfirm(result) {
 	resolve?.(result)
 }
 
-// Handle Radix closing the confirm dialog (escape key / outside click)
+// Closing the confirm dialog (Escape, outside click) counts as "no"
 watch(overpayConfirmVisible, (visible) => {
 	if (!visible && overpayConfirmResolve) {
 		const resolve = overpayConfirmResolve
@@ -2387,146 +1760,59 @@ watch(overpayConfirmVisible, (visible) => {
 	}
 })
 
-// Add custom amount for a method
-async function addCustomPayment(method, amount) {
-	log.debug("[PaymentDialog] Add custom payment:", {
-		method: method.mode_of_payment,
-		amount: amount,
-		currentEntries: paymentEntries.value.length,
-	})
-
-	let amt = Number.parseFloat(amount)
-	if (!amt || amt <= 0) return
-
-	let isPartialWalletPayment = false
-
-	// Wallet payment validation: limit to available balance
-	if (isWalletPaymentMethod(method.mode_of_payment)) {
-		const walletAvailable = availableWalletBalance.value
-		if (walletAvailable <= 0) {
-			showWarning(__("No redeemable points available"))
-			return
-		}
-		if (amt > walletAvailable) {
-			// Limit payment to available redeemable points
-			amt = walletAvailable
-			isPartialWalletPayment = true
-		}
-	}
-
-	// Exact amount validation for non-cash payments
-	if (isExactAmountModeActive.value && !isCashPaymentMethod(method)) {
-		// Calculate the remaining amount after ALL existing payments (cash + non-cash)
-		// Non-cash payments in exact amount mode must equal the remaining balance exactly
-		const maxAllowed = roundCurrency(props.grandTotal - totalPaid.value)
-
-		if (maxAllowed <= 0) {
-			showWarning(
-				__("Cannot add more non-cash payments. Use cash for overpayment."),
-			)
-			return
-		}
-
-		// Warn and reject if amount doesn't match exact remaining (use rounded comparison to avoid floating-point issues)
-		if (roundCurrency(amt) !== maxAllowed) {
-			showWarning(
-				__("Non-cash payment must equal {0} exactly", [
-					formatCurrency(maxAllowed),
-				]),
-			)
-			return
-		}
-
-		// Use the maxAllowed value to ensure exact match
-		amt = maxAllowed
-	}
-
-	// For mixed payments in exact amount mode, validate total doesn't exceed grand total
-	if (
-		isExactAmountModeActive.value &&
-		hasNonCashPayment.value &&
-		isCashPaymentMethod(method)
-	) {
-		const newTotal = totalPaid.value + amt
-		if (newTotal > roundCurrency(props.grandTotal)) {
-			showWarning(
-				__("Mixed payment cannot exceed invoice total. Limit: {0}", [
-					formatCurrency(roundCurrency(props.grandTotal) - totalPaid.value),
-				]),
-			)
-			return
-		}
-	}
-
-	// Block the action when adding this payment would cause a large overpayment.
-	// This catches accidental double-adds (e.g., quick amount tap then numpad add)
-	// that would result in giving back excessive change.
-	if (allowsOverpayment.value && isCashPaymentMethod(method)) {
-		const grandTotal = roundCurrency(props.grandTotal)
-		const newTotal = roundCurrency(totalPaid.value + amt)
-		const overpay = newTotal - grandTotal
-		if (grandTotal > 0 && overpay > 0 && overpay > grandTotal) {
-			const confirmed = await showOverpayConfirm({
-				title: __("Large Overpayment"),
-				message: __("Change due would be {0}. Continue?", [
-					formatCurrency(overpay),
-				]),
-			})
-			if (!confirmed) return
-		}
-	}
-
-	_upsertPaymentEntry(method, amt)
-
-	log.debug("[PaymentDialog] Payment added, new entries:", paymentEntries.value)
-	customAmount.value = ""
-
-	// If this was a partial wallet payment, switch to another payment method
-	if (isPartialWalletPayment) {
-		nextTick(() => {
-			switchToNextPaymentMethod(amt)
+/**
+ * Complete, after asking about a change larger than the invoice itself:
+ * usually an extra zero or a scanned barcode in the amount field.
+ */
+async function submitPayment() {
+	if (!props.modelValue || props.isSubmitting || !canComplete.value || overpayConfirmVisible.value) return
+	const grandTotal = roundCurrency(props.grandTotal)
+	if (hasCashPayment.value && allowsOverpayment.value && grandTotal > 0 && changeAmount.value > grandTotal) {
+		const confirmed = await showOverpayConfirm({
+			title: __("Large Overpayment"),
+			message: __("Change due would be {0}. Continue?", [formatCurrency(changeAmount.value)]),
 		})
-	} else {
-		autoFillNumpad()
+		if (!confirmed) {
+			focusActiveAmount()
+			return
+		}
 	}
+	completePayment()
 }
 
 // Apply existing customer credit to payment
 function applyCustomerCredit() {
-	log.debug("[PaymentDialog] Apply customer credit:", {
-		totalCredit: totalAvailableCredit.value,
-		remainingAmount: remainingAmount.value,
-		currentEntries: paymentEntries.value.length,
-	})
-
-	if (remainingAmount.value === 0 || totalAvailableCredit.value === 0) return
-
-	// Calculate how much credit to apply (min of remaining amount and available credit)
-	const creditToApply = Math.min(
-		remainingAmount.value,
-		totalAvailableCredit.value,
-	)
-
-	// Add credit as a payment entry
-	paymentEntries.value.push({
-		mode_of_payment: "Customer Credit",
-		amount: roundCurrency(creditToApply),
+	const existing = paymentEntries.value.find((e) => e.is_customer_credit)
+	if (existing) {
+		activate(existing)
+		if (!existing.amount) fillRemaining()
+		return
+	}
+	addEntry({
+		mode_of_payment: CUSTOMER_CREDIT,
+		amount: 0,
 		type: "Credit",
 		is_customer_credit: true,
-		credit_details: customerCredit.value.map((credit) => ({
-			...credit,
-			credit_to_redeem: 0, // Will be calculated on backend
-		})),
 	})
+}
 
-	log.debug(
-		"[PaymentDialog] Existing credit applied, new entries:",
-		paymentEntries.value,
-	)
+/** Rows with money, in the shape the invoice expects */
+function paymentPayload() {
+	return paidEntries.value.map(({ key, ...entry }) => {
+		if (!entry.is_customer_credit) return entry
+		return {
+			...entry,
+			credit_details: customerCredit.value.map((credit) => ({
+				...credit,
+				credit_to_redeem: 0, // Will be calculated on backend
+			})),
+		}
+	})
 }
 
 // Add "Pay on Account" - Credit Sale (invoice with outstanding amount)
 function addCreditAccountPayment() {
+	if (!props.modelValue) return // second press while the dialog is closing
 	log.debug("[PaymentDialog] Add credit account payment (Pay Later):", {
 		grandTotal: props.grandTotal,
 		currentPaid: totalPaid.value,
@@ -2554,9 +1840,7 @@ function addCreditAccountPayment() {
 }
 
 function clearAll() {
-	paymentEntries.value = []
-	customAmount.value = ""
-	autoFillNumpad()
+	startPayment()
 }
 
 // ──────────────────────────────────────────
@@ -2623,13 +1907,13 @@ function playCashierSound() {
 }
 
 function completePayment() {
-
+	if (!props.modelValue) return // second press while the dialog is closing
 	log.debug("[PaymentDialog] Complete payment called:", {
 		canComplete: canComplete.value,
 		totalPaid: totalPaid.value,
 		grandTotal: props.grandTotal,
 		allowPartialPayment: props.allowPartialPayment,
-		paymentEntries: paymentEntries.value,
+		paymentEntries: paidEntries.value,
 		salesPersons: selectedSalesPersons.value,
 		writeOff: {
 			canWriteOff: canWriteOff.value,
@@ -2652,7 +1936,7 @@ function completePayment() {
 
 
 	const paymentData = {
-		payments: paymentEntries.value,
+		payments: paymentPayload(),
 		change_amount: changeAmount.value,
 		is_partial_payment: isPartial,
 		paid_amount: totalPaid.value,
@@ -2684,6 +1968,16 @@ function formatCurrency(amount) {
 	)
 }
 
+/** Number without the symbol, which is shown once beside it */
+function money(amount) {
+	return formatCurrencyNumber(Number.parseFloat(amount || 0), undefined, settingsStore.decimalPrecision)
+}
+
+/** Whole quick amounts read like bank notes, without decimals */
+function amountLabel(amount) {
+	return Number.isInteger(amount) ? formatCurrencyNumber(amount, undefined, 0) : money(amount)
+}
+
 // Get total amount for a specific payment method
 function getMethodTotal(methodName) {
 	return paymentEntries.value
@@ -2693,7 +1987,7 @@ function getMethodTotal(methodName) {
 
 // Additional discount handlers
 function handleAdditionalDiscountChange() {
-	let discountValue = localAdditionalDiscount.value
+	let discountValue = localAdditionalDiscount.value || 0 // an emptied field is ""
 	let discountAmount = 0
 
 	// If percentage mode, calculate amount
@@ -2762,6 +2056,11 @@ function handleAdditionalDiscountChange() {
 	emit("update-additional-discount", discountAmount)
 }
 
+function setDiscountType(type) {
+	additionalDiscountType.value = type
+	handleAdditionalDiscountTypeChange()
+}
+
 function handleAdditionalDiscountTypeChange() {
 	// Don't reset - preserve last value when toggling type
 	// Just recalculate to ensure it's within limits
@@ -2787,36 +2086,13 @@ watch(
 	(isOpen) => {
 		if (isOpen) {
 			// Only sync when dialog opens, not continuously
-			localAdditionalDiscount.value = props.additionalDiscount || 0
+			// The cart keeps the amount: turn it back into a percentage in percentage mode
+			const amount = props.additionalDiscount || 0
+			localAdditionalDiscount.value =
+				additionalDiscountType.value === "percentage" && props.subtotal > 0
+					? Number(((amount / props.subtotal) * 100).toFixed(4))
+					: amount
 		}
 	},
 )
 </script>
-
-<style>
-/* Hide scrollbar on frappe-ui Dialog overlay (global — needed since it renders outside component scope) */
-[data-radix-scroll-area-viewport],
-[data-radix-dialog-content],
-.fui-dialog-content,
-.overflow-y-auto {
-	scrollbar-width: none !important;
-	-ms-overflow-style: none !important;
-}
-[data-radix-scroll-area-viewport]::-webkit-scrollbar,
-[data-radix-dialog-content]::-webkit-scrollbar,
-.fui-dialog-content::-webkit-scrollbar,
-.overflow-y-auto::-webkit-scrollbar {
-	display: none !important;
-}
-</style>
-
-<style scoped>
-/* Hide scrollbars on internal scroll containers */
-.overflow-y-auto {
-	scrollbar-width: none;
-	-ms-overflow-style: none;
-}
-.overflow-y-auto::-webkit-scrollbar {
-	display: none;
-}
-</style>

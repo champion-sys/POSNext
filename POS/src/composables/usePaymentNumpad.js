@@ -1,12 +1,16 @@
 /**
  * Payment Numpad Composable
- * Handles numeric keypad state, input, and keyboard support for payment dialog
+ * Text of the amount being typed, from the on-screen keys or the keyboard
  */
 
 import { ref, computed, onMounted, onUnmounted } from "vue"
 
 export function usePaymentNumpad(options = {}) {
+	const { isEnabled = ref(true), onEnter = null, onChange = null, precision = ref(2) } = options
+
 	const numpadDisplay = ref("")
+	// The shown amount was filled in for the user: the next key starts over
+	const replaceNext = ref(false)
 
 	const numpadValue = computed(() => {
 		const val = Number.parseFloat(numpadDisplay.value)
@@ -14,140 +18,87 @@ export function usePaymentNumpad(options = {}) {
 	})
 
 	/**
+	 * Clean typed text into a plain decimal number string
+	 * Accepts Arabic digits; a comma counts as the decimal point unless it groups thousands
+	 */
+	function cleanAmount(text) {
+		const plain = String(text)
+			.replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660)
+			.replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0)
+			.replace(/,(?=\d{3}(\D|$))/g, "")
+			.replace(/[,٫]/g, ".")
+			.replace(/[^\d.]/g, "")
+		const [whole, ...rest] = plain.split(".")
+		if (!rest.length || !precision.value) return whole
+		return `${whole}.${rest.join("").slice(0, precision.value)}`
+	}
+
+	function typed(text) {
+		numpadDisplay.value = cleanAmount(text)
+		replaceNext.value = false
+		onChange?.(numpadValue.value)
+	}
+
+	/**
 	 * Add a character to the numpad display
-	 * @param {string} char - Character to add ('0'-'9', '.', '00')
+	 * @param {string} char - Character to add ('0'-'9', '.', '000')
 	 */
 	function numpadInput(char) {
-		// Prevent multiple decimal points
-		if (char === "." && numpadDisplay.value.includes(".")) {
-			return
-		}
-
-		// Limit decimal places to precision
-		if (numpadDisplay.value.includes(".")) {
-			const [, decimal] = numpadDisplay.value.split(".")
-			const maxDecimals =
-				typeof precision === "function" ? precision() : precision.value
-			if (decimal && decimal.length >= maxDecimals) {
-				return
-			}
-		}
-
-		// Limit total length to reasonable amount
-		if (numpadDisplay.value.length >= 10) {
-			return
-		}
-
-		// Add the character
-		numpadDisplay.value += char
+		const current = replaceNext.value ? "" : numpadDisplay.value
+		if (char === "." && current.includes(".")) return
+		if (current.length + char.length > 12) return
+		typed(current + char)
 	}
 
-	/**
-	 * Remove the last character from numpad display
-	 */
+	/** Remove the last character from numpad display */
 	function numpadBackspace() {
-		numpadDisplay.value = numpadDisplay.value.slice(0, -1)
+		typed(numpadDisplay.value.slice(0, -1))
 	}
 
-	/**
-	 * Clear the numpad display
-	 */
+	/** Clear the numpad display */
 	function numpadClear() {
-		numpadDisplay.value = ""
+		typed("")
 	}
 
 	/**
-	 * Set the numpad display to a specific value
-	 * @param {number|string} value - Value to display
+	 * Show a value that was not typed by the user
+	 * @param {number} value - Value to display
 	 */
 	function setNumpadValue(value) {
-		if (typeof value === "number") {
-			const maxDecimals =
-				typeof precision === "function" ? precision() : precision.value
-			numpadDisplay.value = value.toFixed(maxDecimals)
-		} else {
-			numpadDisplay.value = String(value)
-		}
+		numpadDisplay.value = value ? String(value) : ""
+		replaceNext.value = true
 	}
 
-	// Keyboard input handling
-	const { isEnabled = ref(true), onEnter = null, precision = ref(2) } = options
-
 	/**
-	 * Handle keyboard input for physical keyboard support
+	 * Physical keyboard while no field has the focus
 	 * @param {KeyboardEvent} event
 	 */
 	function handleKeyboardInput(event) {
-		// Check if keyboard input is enabled (e.g., dialog is open)
-		const enabled =
-			typeof isEnabled === "function" ? isEnabled() : isEnabled.value
-		if (!enabled) return
+		if (!isEnabled.value || event.defaultPrevented) return
+		if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
 
-		// Don't handle if user is typing in an input field
-		const activeElement = document.activeElement
-		const isInInput =
-			activeElement &&
-			(activeElement.tagName === "INPUT" ||
-				activeElement.tagName === "TEXTAREA" ||
-				activeElement.isContentEditable)
-		if (isInInput) return
+		const active = document.activeElement
+		if (active && (/^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName) || active.isContentEditable)) return
 
-		const key = event.key
-
-		// Handle numeric keys (0-9)
-		if (/^[0-9]$/.test(key)) {
-			event.preventDefault()
-			numpadInput(key)
-			return
-		}
-
-		// Handle decimal point (. or ,)
-		if (key === "." || key === ",") {
-			event.preventDefault()
-			numpadInput(".")
-			return
-		}
-
-		// Handle backspace
-		if (key === "Backspace") {
-			event.preventDefault()
-			numpadBackspace()
-			return
-		}
-
-		// Handle Delete or Escape to clear
-		if (key === "Delete" || key === "Escape") {
-			event.preventDefault()
-			numpadClear()
-			return
-		}
-
-		// Handle Enter - call custom handler if provided
-		if (key === "Enter") {
-			if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-			event.preventDefault()
-			if (onEnter && typeof onEnter === "function") {
-				onEnter(numpadValue.value)
-			}
-			return
-		}
+		const { key } = event
+		if (/^[0-9٠-٩]$/.test(key)) numpadInput(key)
+		else if (key === "." || key === ",") numpadInput(".")
+		else if (key === "Backspace") numpadBackspace()
+		else if (key === "Delete") numpadClear()
+		// Enter on a focused button presses that button
+		else if (key === "Enter" && active?.tagName !== "BUTTON") onEnter?.()
+		else return
+		event.preventDefault()
 	}
 
-	// Set up keyboard event listeners
-	onMounted(() => {
-		window.addEventListener("keydown", handleKeyboardInput)
-	})
-
-	onUnmounted(() => {
-		window.removeEventListener("keydown", handleKeyboardInput)
-	})
+	onMounted(() => window.addEventListener("keydown", handleKeyboardInput))
+	onUnmounted(() => window.removeEventListener("keydown", handleKeyboardInput))
 
 	return {
-		// State
 		numpadDisplay,
 		numpadValue,
-
-		// Actions
+		replaceNext,
+		typed,
 		numpadInput,
 		numpadBackspace,
 		numpadClear,

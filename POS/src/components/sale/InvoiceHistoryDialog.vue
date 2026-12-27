@@ -1,138 +1,72 @@
 <template>
-	<Dialog
-		v-model="show"
-		:options="{ title: __('Invoice History'), size: '5xl' }"
-	>
-		<template #body-content>
-			<div class="flex flex-col gap-4">
-				<!-- Filters -->
-				<div class="flex items-center gap-2">
-					<div class="flex-1">
-						<Input
-							v-model="searchTerm"
-							type="text"
-							:placeholder="__('Search by invoice number or customer...')"
-							@input="searchInvoices"
-						>
-							<template #prefix>
-								<svg class="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-								</svg>
-							</template>
-						</Input>
+	<WaDialog v-model="show" raw class="docs-dlg docs-dlg--list" :aria-label="__('Invoice History')">
+		<template #default="{ close }">
+			<header class="dlg__head">
+				<h2 class="dlg__title">{{ __('Invoice History') }}</h2>
+				<button
+					type="button"
+					class="btn btn--ghost btn--icon docs-end"
+					:disabled="invoicesResource.loading"
+					:aria-label="__('Refresh')"
+					:title="__('Refresh')"
+					@click="loadInvoices"
+				><WaIcon name="sync" :class="{ 'is-spin': invoicesResource.loading }" /></button>
+				<button type="button" class="btn btn--ghost btn--icon" :aria-label="__('Close')" @click="close"><WaIcon name="x" /></button>
+			</header>
+			<div class="inv-tools">
+				<label class="field">
+					<WaIcon name="search" />
+					<input
+						v-model="searchTerm"
+						type="search"
+						autocomplete="off"
+						:data-autofocus="isMobile ? undefined : ''"
+						:placeholder="__('Search by invoice number or customer...')"
+						:aria-label="__('Search by invoice number or customer...')"
+					/>
+				</label>
+			</div>
+
+			<div class="inv-rows">
+				<LoadingSpinner v-if="invoicesResource.loading && !isLoadingMore" :text="__('Loading invoices...')" />
+				<div v-else-if="filteredInvoices.length === 0" class="inv-empty">
+					<WaIcon name="receipt" size="lg" />
+					<p>{{ __('No invoices found') }}</p>
+				</div>
+				<template v-else>
+					<div v-for="invoice in filteredInvoices" :key="invoice.name" class="docs-hr" :class="{ 'is-ret': invoice.is_return }">
+						<button type="button" class="docs-hr__main" :title="__('View Details')" @click="viewInvoice(invoice)">
+							<span class="docs-hr__id"><b class="num">{{ invoice.name }}</b><small class="num">{{ formatDateTime(invoice.posting_date, invoice.posting_time) }}</small></span>
+							<span class="docs-hr__who">{{ invoice.customer_name }}</span>
+							<span class="badge" :class="invoice.is_return ? 'badge--dg' : statusTone(invoice)">{{ invoice.is_return ? __('Return') : __(invoice.status) }}</span>
+							<b class="num docs-hr__sum">{{ formatCurrency(invoice.grand_total) }}</b>
+						</button>
+						<span class="docs-hr__acts">
+							<button
+								v-if="canCreateReturn(invoice)"
+								type="button"
+								class="btn btn--ghost btn--icon"
+								:title="__('Create Return')"
+								:aria-label="`${__('Create Return')} ${invoice.name}`"
+								@click="openReturnModal(invoice)"
+							><WaIcon name="back" /></button>
+							<button
+								v-if="canPrintInvoice(invoice.name, settingsStore, uiStore)"
+								type="button"
+								class="btn btn--ghost btn--icon"
+								:title="__('Print')"
+								:aria-label="`${__('Print')} ${invoice.name}`"
+								@click="printInvoice(invoice)"
+							><WaIcon name="print" /></button>
+						</span>
 					</div>
-					<Button
-						variant="subtle"
-						@click="loadInvoices"
-						:loading="invoicesResource.loading"
-						:title="__('Refresh')"
-					>
-						<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-						</svg>
-					</Button>
-				</div>
-
-				<LoadingSpinner v-if="invoicesResource.loading" :text="__('Loading invoices...')" />
-
-				<div v-else-if="filteredInvoices.length === 0" class="text-center py-8">
-					<svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-					</svg>
-					<p class="mt-2 text-sm text-gray-500">{{ __('No invoices found') }}</p>
-				</div>
-
-				<div v-else class="flex flex-col gap-2 max-h-96 overflow-y-auto pe-2">
-					<div
-						v-for="invoice in filteredInvoices"
-						:key="invoice.name"
-						class="bg-white border border-gray-200 rounded-lg p-3 hover:shadow-md transition-all"
-					>
-						<div class="flex items-start justify-between gap-3">
-							<!-- Invoice Info (Start Side) -->
-							<div class="flex-1 min-w-0">
-								<div class="flex items-center gap-2 mb-1 flex-wrap">
-									<h4 class="text-sm font-semibold text-gray-900">
-										{{ invoice.name }}
-									</h4>
-									<!-- Show Return badge (red) if it's a return invoice -->
-									<span
-										v-if="invoice.is_return"
-										class="text-xs px-2 py-0.5 rounded-full font-medium bg-red-100 text-red-800"
-									>
-										{{ __('Return') }}
-									</span>
-									<!-- Otherwise show regular status badge -->
-									<span
-										v-else
-										:class="[
-											'text-xs px-2 py-0.5 rounded-full font-medium',
-											getInvoiceStatusColor(invoice)
-										]"
-									>
-										{{ __(invoice.status) }}
-									</span>
-								</div>
-								<p class="text-xs text-gray-600 text-start">{{ invoice.customer_name }}</p>
-								<p class="text-xs text-gray-500 text-start">{{ formatDateTime(invoice.posting_date, invoice.posting_time) }}</p>
-							</div>
-
-							<!-- Amount & Actions (End Side) -->
-							<div class="flex-shrink-0 flex flex-col items-end">
-								<p class="text-sm font-bold text-gray-900 text-end">
-									{{ formatCurrency(invoice.grand_total) }}
-								</p>
-								<div class="flex items-center gap-1 mt-2">
-									<button
-										@click="viewInvoice(invoice)"
-										class="p-1.5 hover:bg-blue-50 rounded transition-colors"
-										:title="__('View Details')"
-									>
-										<svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/>
-										</svg>
-									</button>
-									<button
-										v-if="settingsStore.allowPrintPreviousInvoices || (settingsStore.allowPrintLastInvoice && invoice.name && invoice.name === uiStore.lastInvoiceName)"
-										@click="printInvoice(invoice)"
-										class="p-1.5 hover:bg-green-50 rounded transition-colors"
-										:title="__('Print')"
-									>
-										<svg class="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
-										</svg>
-									</button>
-									<button
-										v-if="canCreateReturn(invoice)"
-										@click="openReturnModal(invoice)"
-										class="p-1.5 hover:bg-orange-50 rounded transition-colors"
-										:title="__('Create Return')"
-									>
-										<svg class="w-4 h-4 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/>
-										</svg>
-									</button>
-								</div>
-							</div>
-						</div>
-					</div>
-				</div>
-
-				<!-- Load More -->
-				<div v-if="hasMore && !invoicesResource.loading" class="text-center">
-					<Button variant="subtle" @click="loadMore">
+					<button v-if="hasMore" type="button" class="btn docs-more" :disabled="invoicesResource.loading" @click="loadMore">
 						{{ __('Load More') }}
-					</Button>
-				</div>
+					</button>
+				</template>
 			</div>
 		</template>
-		<template #actions>
-			<Button variant="subtle" @click="show = false">
-				{{ __('Close') }}
-			</Button>
-		</template>
-	</Dialog>
+	</WaDialog>
 
 	<!-- Return Invoice Dialog -->
 	<ReturnInvoiceDialog
@@ -146,14 +80,19 @@
 </template>
 
 <script setup>
+import LoadingSpinner from "@/components/common/LoadingSpinner.vue"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
+import { canPrintInvoice, statusTone } from "@/components/invoices/docs"
+import { useDisplay } from "@/composables/useDisplay"
+import { useFormatters } from "@/composables/useFormatters"
 import { useToast } from "@/composables/useToast"
 import {
 	DEFAULT_CURRENCY,
 	DEFAULT_LOCALE,
 	formatCurrency as formatCurrencyUtil,
 } from "@/utils/currency"
-import { getInvoiceStatusColor } from "@/utils/invoice"
-import { Button, Dialog, Input, createResource } from "frappe-ui"
+import { createResource } from "frappe-ui"
 import { computed, ref, watch } from "vue"
 import ReturnInvoiceDialog from "./ReturnInvoiceDialog.vue"
 import { usePOSSettingsStore } from "@/stores/posSettings"
@@ -162,6 +101,8 @@ import { usePOSUIStore } from "@/stores/posUI"
 const { showError } = useToast()
 const settingsStore = usePOSSettingsStore()
 const uiStore = usePOSUIStore()
+const { isMobile } = useDisplay()
+const { formatTime } = useFormatters()
 
 const props = defineProps({
 	modelValue: Boolean,
@@ -301,24 +242,12 @@ function loadMore() {
 	invoicesResource.reload()
 }
 
-function searchInvoices() {
-	// Debounced search - already filtered by computed property
-}
-
 function viewInvoice(invoice) {
 	emit("view-invoice", invoice)
 }
 
 function printInvoice(invoice) {
-	const isLastInvoice =
-		invoice.name &&
-		uiStore.lastInvoiceName &&
-		invoice.name === uiStore.lastInvoiceName
-	const canPrint =
-		settingsStore.allowPrintPreviousInvoices ||
-		(settingsStore.allowPrintLastInvoice && isLastInvoice)
-
-	if (!canPrint) return
+	if (!canPrintInvoice(invoice.name, settingsStore, uiStore)) return
 	emit("print-invoice", invoice)
 }
 
@@ -354,7 +283,7 @@ function formatDateTime(date, time) {
 		year: "numeric",
 	})
 	if (time) {
-		return `${dateStr} ${time}`
+		return `${dateStr} ${formatTime(time)}`
 	}
 	return dateStr
 }

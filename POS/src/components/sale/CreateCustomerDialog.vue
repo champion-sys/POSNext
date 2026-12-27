@@ -1,175 +1,84 @@
 <template>
-	<Dialog v-model="show" :options="{ title: isEditMode ? __('Edit Customer') : __('Create New Customer'), size: 'md' }">
-		<template #body-content>
-			<div class="flex flex-col gap-6">
-				<!-- Customer Name (Required) -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Customer Name") }} <span class="text-red-500">*</span>
-					</label>
-					<Input
-						v-model="customerData.customer_name"
-						type="text"
-						:placeholder="__('Enter customer name')"
-						required
-					/>
-				</div>
+	<WaDialog v-model="show" :title="isEditMode ? __('Edit Customer') : __('Create New Customer')" class="sm-dlg newc-dlg">
+		<form id="customer-form" class="sd-grid" @submit.prevent="submitForm">
+			<label class="lf newc--wide">
+				<span class="sd-l"><span>{{ __("Customer Name") }}<i class="req">*</i></span></span>
+				<span class="field"><input v-model="customerData.customer_name" type="text" data-autofocus required autocomplete="off" :placeholder="__('Enter customer name')" /></span>
+			</label>
 
-				<!-- Mobile Number with Country Code Selector -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Mobile Number") }}
-					</label>
-					<div class="flex gap-2">
-						<!-- Country Code Dropdown -->
-						<div class="relative" ref="dropdownRef">
-							<button
-								type="button"
-								@click="showCountryDropdown = !showCountryDropdown"
-								class="flex items-center gap-1 w-24 ps-2 pe-1 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white hover:bg-gray-50"
-							>
-								<img
-									:src="`https://flagcdn.com/h24/${currentCountryCode}.png`"
-									:alt="currentCountryCode"
-									class="w-6 h-auto rounded-sm"
-									@error="handleFlagError"
-								/>
-								<span class="flex-1 text-start">{{ selectedCountryCode || "+20" }}</span>
-								<svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-									<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
-								</svg>
-							</button>
-
-							<!-- Country Search Dropdown -->
-							<div
-								v-if="showCountryDropdown"
-								class="absolute start-0 z-50 mt-1 w-80 max-h-80 bg-white rounded-lg shadow-lg border border-gray-200 overflow-hidden"
-							>
-								<div class="sticky top-0 bg-white border-b border-gray-200 p-2">
-									<input
-										ref="countrySearchRef"
-										v-model="countrySearchQuery"
-										type="text"
-										:placeholder="__('Search country or code...')"
-										class="w-full px-3 py-2 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-										@keydown.escape="showCountryDropdown = false"
-									/>
-								</div>
-								<div class="overflow-y-auto max-h-64">
-									<button
-										v-for="country in filteredCountries"
-										:key="country.code"
-										type="button"
-										@click="selectCountry(country)"
-										class="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-50 transition-colors text-start"
-										:class="{ 'bg-blue-50': selectedCountryCode === country.isd }"
-									>
-										<img
-											:src="`https://flagcdn.com/h24/${country.code.toLowerCase()}.png`"
-											:alt="country.name"
-											class="w-6 h-auto rounded-sm shadow-sm"
-											@error="(e) => (e.target.style.display = 'none')"
-										/>
-										<span class="flex-1 text-sm font-medium text-gray-700">{{ country.name }}</span>
-										<span class="text-sm text-gray-500">{{ country.isd }}</span>
-									</button>
-									<div v-if="filteredCountries.length === 0" class="px-4 py-8 text-center text-sm text-gray-500">
-										{{ __("No countries found") }}
-									</div>
-								</div>
+			<div class="lf newc--wide">
+				<span class="sd-l">{{ __("Mobile Number") }}</span>
+				<div class="tel">
+					<div ref="dropdownRef" class="sel sel--cc">
+						<button type="button" class="field sel__btn" :aria-label="__('Country code')" aria-haspopup="listbox" :aria-expanded="showCountryDropdown" @click="showCountryDropdown = !showCountryDropdown">
+							<img :key="currentCountryCode" class="cc__flag" :src="`https://flagcdn.com/h24/${currentCountryCode}.png`" alt="" @error="handleFlagError" />
+							<span class="sel__t num">{{ selectedCountryCode || "+20" }}</span>
+							<WaIcon name="caret" size="xs" />
+						</button>
+						<div v-if="showCountryDropdown" class="pop pop--fixed pop--cc" :style="dropdownStyle" @keydown.escape.stop.prevent="showCountryDropdown = false">
+							<label class="field pop__q">
+								<WaIcon name="search" />
+								<input ref="countrySearchRef" v-model="countrySearchQuery" type="text" :placeholder="__('Search country or code...')" :aria-label="__('Search country or code...')" @keydown.enter.prevent="filteredCountries[0] && selectCountry(filteredCountries[0])" />
+							</label>
+							<div class="pop__list">
+								<button
+									v-for="country in filteredCountries"
+									:key="country.code"
+									type="button"
+									class="pop__i"
+									:class="{ 'is-on': selectedCountryCode === country.isd }"
+									@click="selectCountry(country)"
+								>
+									<img class="cc__flag" loading="lazy" :src="`https://flagcdn.com/h24/${country.code.toLowerCase()}.png`" alt="" @error="handleFlagError" />
+									<span class="pop__t">{{ country.name }}</span>
+									<span class="num">{{ country.isd }}</span>
+								</button>
+								<p v-if="filteredCountries.length === 0" class="pop__none">{{ __("No countries found") }}</p>
 							</div>
 						</div>
-
-						<!-- Phone Number Input -->
-						<input
-							v-model="phoneNumber"
-							type="tel"
-							:placeholder="__('Enter phone number')"
-							class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 text-start"
-							@input="updateMobileNumber"
-						/>
 					</div>
+					<label class="field"><input v-model="phoneNumber" class="num" type="tel" autocomplete="off" :placeholder="__('Enter phone number')" :aria-label="__('Mobile Number')" @input="updateMobileNumber" /></label>
 				</div>
+			</div>
 
-				<!-- Email -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Email") }}
-					</label>
-					<Input v-model="customerData.email_id" type="email" :placeholder="__('Enter email address')" />
-				</div>
-
-				<!-- Customer Group -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Customer Group") }}
-					</label>
-					<select
-						v-model="customerData.customer_group"
-						class="w-full px-8 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-					>
+			<label class="lf newc--wide">
+				<span class="sd-l">{{ __("Email") }}</span>
+				<span class="field"><input v-model="customerData.email_id" type="email" autocomplete="off" :placeholder="__('Enter email address')" /></span>
+			</label>
+			<label class="lf">
+				<span class="sd-l">{{ __("Customer Group") }}</span>
+				<span class="field newc__sel">
+					<select v-model="customerData.customer_group">
 						<option value="">{{ __("Select Customer Group") }}</option>
-						<option v-for="group in customerGroups" :key="group" :value="group">
-							{{ group }}
-						</option>
+						<option v-for="group in customerGroups" :key="group" :value="group">{{ __(group) }}</option>
 					</select>
-				</div>
-
-				<!-- Territory -->
-				<div>
-					<label class="block text-start text-sm font-medium text-gray-700 mb-2">
-						{{ __("Territory") }}
-					</label>
-					<select
-						v-model="customerData.territory"
-						class="w-full px-8 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-					>
+					<WaIcon name="caret" size="xs" />
+				</span>
+			</label>
+			<label class="lf">
+				<span class="sd-l">{{ __("Territory") }}</span>
+				<span class="field newc__sel">
+					<select v-model="customerData.territory">
 						<option value="">{{ __("Select Territory") }}</option>
-						<option v-for="territory in territories" :key="territory" :value="territory">
-							{{ territory }}
-						</option>
+						<option v-for="territory in territories" :key="territory" :value="territory">{{ __(territory) }}</option>
 					</select>
-				</div>
-			</div>
-		</template>
+					<WaIcon name="caret" size="xs" />
+				</span>
+			</label>
 
-		<template #actions>
-			<div class="flex flex-col gap-2">
-				<!-- Permission Warning -->
-				<div v-if="!hasPermission" class="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg">
-					<div class="flex items-start gap-2">
-						<svg class="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
-							<path
-								fill-rule="evenodd"
-								d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z"
-								clip-rule="evenodd"
-							/>
-						</svg>
-						<div class="flex-1">
-							<p class="text-sm font-medium text-amber-900">{{ __("Permission Required") }}</p>
-							<p class="text-xs text-amber-700 mt-0.5">
-								{{ __("You don't have permission to create customers. Contact your administrator.") }}
-							</p>
-						</div>
-					</div>
-				</div>
+			<p v-if="!hasPermission" class="newc__warn newc--wide" role="alert">
+				<WaIcon name="warn" />
+				<span><b>{{ __("Permission Required") }}</b> {{ __("You don't have permission to create customers. Contact your administrator.") }}</span>
+			</p>
+		</form>
 
-				<div class="flex gap-2">
-					<Button
-						variant="solid"
-						@click="handleCreate"
-						:loading="createCustomerResource.loading || updateCustomerResource.loading || checkingPermission"
-						:disabled="!customerData.customer_name || !hasPermission"
-					>
-						{{ isEditMode ? __("Save Changes") : __("Create Customer") }}
-					</Button>
-					<Button variant="subtle" @click="show = false">
-						{{ __("Cancel") }}
-					</Button>
-				</div>
-			</div>
+		<template #foot>
+			<button type="button" class="btn" @click="show = false">{{ __("Cancel") }}</button>
+			<button type="submit" form="customer-form" class="btn btn--pri" :disabled="!canSubmit">
+				<WaIcon name="tick" />{{ isEditMode ? __("Save Changes") : __("Create Customer") }}
+			</button>
 		</template>
-	</Dialog>
+	</WaDialog>
 </template>
 
 <script setup>
@@ -187,8 +96,10 @@ import { usePOSPermissions } from "@/composables/usePermissions"
 import { useToast } from "@/composables/useToast"
 import { useCountriesStore } from "@/stores/countries"
 import { logger } from "@/utils/logger"
-import { Button, Dialog, Input, createResource } from "frappe-ui"
+import { createResource } from "frappe-ui"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
 
 const log = logger.create("CreateCustomerDialog")
 
@@ -225,6 +136,7 @@ const showCountryDropdown = ref(false)
 const countrySearchQuery = ref("")
 const dropdownRef = ref(null)
 const countrySearchRef = ref(null)
+const dropdownStyle = ref({})
 
 const customerGroups = ref(["Commercial", "Individual", "Non Profit", "Government"])
 const territories = ref(["All Territories"])
@@ -453,6 +365,15 @@ const handleCreate = async () => {
 	}
 }
 
+const isSaving = computed(
+	() => createCustomerResource.loading || updateCustomerResource.loading || checkingPermission.value
+)
+const canSubmit = computed(() => !!customerData.value.customer_name && hasPermission.value && !isSaving.value)
+
+const submitForm = () => {
+	if (canSubmit.value) handleCreate()
+}
+
 const resetForm = () => {
 	Object.assign(customerData.value, {
 		customer_name: "",
@@ -469,35 +390,36 @@ const resetForm = () => {
 // Watchers
 // =============================================================================
 
-watch(
-	() => props.initialName,
-	(name) => name && (customerData.value.customer_name = name)
-)
+const looksLikePhone = (text) => /^\+?[\d\s]{6,}$/.test(text)
 
-// Pre-fill form when customer prop changes (edit mode)
-watch(
-	() => props.customer,
-	(customer) => {
-		if (customer?.name) {
-			customerData.value.customer_name = customer.customer_name || ""
-			customerData.value.email_id = customer.email_id || ""
-			customerData.value.customer_group = customer.customer_group || "Individual"
-			customerData.value.territory = customer.territory || "All Territories"
-			// Handle mobile_no with country code
-			if (customer.mobile_no) {
-				customerData.value.mobile_no = customer.mobile_no
-				if (customer.mobile_no.includes("-")) {
-					const [code, ...rest] = customer.mobile_no.split("-")
-					selectedCountryCode.value = code
-					phoneNumber.value = rest.join("-")
-				} else {
-					phoneNumber.value = customer.mobile_no
-				}
+const fillFromSearch = (text) => {
+	if (!text || isEditMode.value) return
+	if (looksLikePhone(text)) phoneNumber.value = text.replace(/\s/g, "")
+	else customerData.value.customer_name = text
+}
+
+// Pre-fill the form in edit mode
+const fillFromCustomer = (customer) => {
+	if (customer?.name) {
+		customerData.value.customer_name = customer.customer_name || ""
+		customerData.value.email_id = customer.email_id || ""
+		customerData.value.customer_group = customer.customer_group || "Individual"
+		customerData.value.territory = customer.territory || "All Territories"
+		// Handle mobile_no with country code
+		if (customer.mobile_no) {
+			customerData.value.mobile_no = customer.mobile_no
+			if (customer.mobile_no.includes("-")) {
+				const [code, ...rest] = customer.mobile_no.split("-")
+				selectedCountryCode.value = code
+				phoneNumber.value = rest.join("-")
+			} else {
+				phoneNumber.value = customer.mobile_no
 			}
 		}
-	},
-	{ immediate: true }
-)
+	}
+}
+
+watch(() => props.customer, fillFromCustomer, { immediate: true })
 
 watch(
 	() => customerData.value.mobile_no,
@@ -517,6 +439,15 @@ watch(selectedCountryCode, async () => {
 
 watch(showCountryDropdown, async (isOpen) => {
 	if (isOpen) {
+		// Fixed, so the dialog does not clip the list; it opens on the side with more room
+		const rect = dropdownRef.value.getBoundingClientRect()
+		const below = window.innerHeight - rect.bottom - 12
+		const up = below < 240 && rect.top > below
+		dropdownStyle.value = {
+			left: `${Math.max(8, Math.min(rect.left, window.innerWidth - 336))}px`,
+			maxHeight: `${Math.min(320, up ? rect.top - 12 : below)}px`,
+			...(up ? { bottom: `${window.innerHeight - rect.top + 4}px` } : { top: `${rect.bottom + 4}px` }),
+		}
 		await nextTick()
 		countrySearchRef.value?.focus()
 	}
@@ -526,7 +457,13 @@ watch(
 	() => props.modelValue,
 	async (isOpen) => {
 		show.value = isOpen
-		isOpen ? await loadDialogData() : resetForm()
+		if (!isOpen) return resetForm()
+		// The form is emptied on close, so fill it on every opening
+		fillFromCustomer(props.customer)
+		fillFromSearch(props.initialName)
+		await loadDialogData()
+		// The country code arrives with the POS Profile
+		if (!isEditMode.value && phoneNumber.value) updateMobileNumber()
 	}
 )
 
@@ -545,17 +482,3 @@ onBeforeUnmount(() => {
 	document.removeEventListener("click", handleClickOutside)
 })
 </script>
-
-<style scoped>
-.sr-only {
-	position: absolute;
-	width: 1px;
-	height: 1px;
-	padding: 0;
-	margin: -1px;
-	overflow: hidden;
-	clip: rect(0, 0, 0, 0);
-	white-space: nowrap;
-	border-width: 0;
-}
-</style>

@@ -1,111 +1,46 @@
-import { ref, computed } from "vue"
+import { ref } from "vue"
 
-// Toast timing constants
-const TOAST_DURATION = 4000 // Auto-hide after 4 seconds
-const TOAST_FADE_DURATION = 300 // Fade animation duration
-const TOAST_QUEUE_DELAY = 300 // Delay between queued toasts
+// Problems stay longer: they need reading
+const DURATION = { success: 2600, info: 2600, warning: 5000, error: 6000 }
+const MAX_VISIBLE = 3
 
-// Global toast state
-const toastQueue = ref([])
-const currentToast = ref(null)
-const showToast = ref(false)
-let toastTimer = null
-let isProcessing = false
+// Global toast state, newest last
+const toasts = ref([])
+const timers = new Map()
+let nextId = 1
 
-// For backward compatibility
-const toastNotification = computed(() => currentToast.value)
+function hideToast(id) {
+	clearTimeout(timers.get(id))
+	timers.delete(id)
+	toasts.value = toasts.value.filter((toast) => toast.id !== id)
+}
 
-function processQueue() {
-	if (isProcessing || toastQueue.value.length === 0) {
-		return
+function showToastNotification(title, message, type = "success") {
+	// The same message again restarts its time instead of stacking up
+	const same = toasts.value.find((toast) => toast.type === type && toast.message === message)
+	if (same) hideToast(same.id)
+
+	const id = nextId++
+	toasts.value = [...toasts.value, { id, title, message, type }]
+	timers.set(
+		id,
+		setTimeout(() => hideToast(id), DURATION[type] || DURATION.info),
+	)
+
+	if (toasts.value.length > MAX_VISIBLE) {
+		// Make room with an older notice before dropping a problem
+		const calm = toasts.value.find((toast) => toast.id !== id && ["success", "info"].includes(toast.type))
+		hideToast((calm || toasts.value[0]).id)
 	}
-
-	isProcessing = true
-	currentToast.value = toastQueue.value.shift()
-	showToast.value = true
-
-	// Clear any existing timer
-	if (toastTimer) {
-		clearTimeout(toastTimer)
-	}
-
-	// Auto-hide after duration
-	toastTimer = setTimeout(() => {
-		showToast.value = false
-		setTimeout(() => {
-			currentToast.value = null
-			isProcessing = false
-			// Process next toast in queue
-			if (toastQueue.value.length > 0) {
-				setTimeout(processQueue, TOAST_QUEUE_DELAY)
-			}
-		}, TOAST_FADE_DURATION)
-	}, TOAST_DURATION)
 }
 
 export function useToast() {
-	function showToastNotification(title, message, type = "success") {
-		// Add to queue
-		toastQueue.value.push({ title, message, type })
-		// Start processing if not already
-		processQueue()
-	}
-
-	function showSuccess(message) {
-		showToastNotification(__("Success"), message, "success")
-	}
-
-	function showError(message) {
-		showToastNotification(__("Error"), message, "error")
-	}
-
-	function showWarning(message) {
-		showToastNotification(__("Validation Error"), message, "warning")
-	}
-
-	function showInfo(message) {
-		showToastNotification(__("Info"), message, "info")
-	}
-
-	function hideToast() {
-		if (toastTimer) {
-			clearTimeout(toastTimer)
-			toastTimer = null
-		}
-		showToast.value = false
-		setTimeout(() => {
-			currentToast.value = null
-			isProcessing = false
-			// Process next toast in queue
-			if (toastQueue.value.length > 0) {
-				setTimeout(processQueue, TOAST_QUEUE_DELAY)
-			}
-		}, TOAST_FADE_DURATION)
-	}
-
-	function clearAllToasts() {
-		if (toastTimer) {
-			clearTimeout(toastTimer)
-			toastTimer = null
-		}
-		toastQueue.value = []
-		showToast.value = false
-		currentToast.value = null
-		isProcessing = false
-	}
-
 	return {
-		// State
-		toastNotification,
-		showToast,
-		toastQueue,
-
-		// Actions
-		showSuccess,
-		showError,
-		showWarning,
-		showInfo,
+		toasts,
 		hideToast,
-		clearAllToasts,
+		showSuccess: (message) => showToastNotification(__("Success"), message, "success"),
+		showError: (message) => showToastNotification(__("Error"), message, "error"),
+		showWarning: (message) => showToastNotification(__("Validation Error"), message, "warning"),
+		showInfo: (message) => showToastNotification(__("Info"), message, "info"),
 	}
 }

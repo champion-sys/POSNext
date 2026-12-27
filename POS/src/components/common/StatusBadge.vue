@@ -1,15 +1,12 @@
 <template>
-	<div
-		class="flex items-center gap-1.5 px-2.5 py-1 rounded-none border-l transition-all duration-150"
-		:class="[badgeClasses, sizeClasses]"
-	>
+	<span class="badge sbg" :class="[toneClass, `sbg--${size}`]">
 		<svg
 			v-if="icon"
-			class="w-3.5 h-3.5 flex-shrink-0"
-			:class="iconClasses"
+			class="sbg__ico"
 			:fill="iconFill"
 			stroke="currentColor"
 			viewBox="0 0 24 24"
+			aria-hidden="true"
 		>
 			<path
 				:stroke-linecap="strokeLinecap"
@@ -18,12 +15,12 @@
 				:d="icon"
 			/>
 		</svg>
-		<div v-if="label || value" :class="[textSize, 'flex items-center gap-1']">
-			<span v-if="label" class="text-gray-500 font-medium">{{ label }}</span>
-			<span v-if="value" class="font-bold text-gray-900">{{ value }}</span>
-		</div>
-		<span v-else class="font-bold text-gray-900" :class="textSize">{{ text }}</span>
-	</div>
+		<template v-if="label || value">
+			<span v-if="label" class="sbg__lbl">{{ label }}</span>
+			<b v-if="value" class="num">{{ value }}</b>
+		</template>
+		<b v-else>{{ text }}</b>
+	</span>
 </template>
 
 <script setup>
@@ -75,44 +72,13 @@ const props = defineProps({
 	},
 })
 
-const badgeClasses = computed(() => {
-	const variants = {
-		blue: "bg-blue-50 border-blue-600/20 text-blue-700",
-		green: "bg-green-50 border-green-600/20 text-green-700",
-		orange: "bg-orange-50 border-orange-600/20 text-orange-700",
-		red: "bg-red-50 border-red-600/20 text-red-700",
-		gray: "bg-white border-gray-300 text-gray-700",
-	}
-	return variants[props.variant] || variants.blue
-})
-
-const iconClasses = computed(() => {
-	const variants = {
-		blue: "text-blue-600",
-		green: "text-green-600",
-		orange: "text-orange-600",
-		red: "text-red-600",
-		gray: "text-gray-500",
-	}
-	return variants[props.variant] || variants.blue
-})
-
-const sizeClasses = computed(() => {
-	const sizes = {
-		xs: "px-2 py-0.5",
-		sm: "px-2.5 py-1",
-		md: "px-3 py-1.5",
-	}
-	return sizes[props.size] || sizes.sm
-})
-
-const textSize = computed(() => {
-	const sizes = {
-		xs: "text-[10px] sm:text-xs",
-		sm: "text-xs sm:text-sm",
-		md: "text-sm sm:text-base",
-	}
-	return sizes[props.size] || sizes.sm
-})
+const TONES = {
+	blue: "badge--nf",
+	green: "badge--ok",
+	orange: "badge--wn",
+	red: "badge--dg",
+	gray: "sbg--gray",
+}
+const toneClass = computed(() => TONES[props.variant] || TONES.blue)
 </script>
 

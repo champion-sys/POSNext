@@ -1,0 +1,56 @@
+/* الشاشات الضيقة (نصف شاشة أو جوال) لبقية الشاشات — يُحمّل أخيراً.
+   شاشة البيع تتبع عرض لوحاتها في sale.css، والشريط العلوي في shell.css. */
+
+@media (max-width: 800px) {
+	/* الفواتير */
+	.inv .panel__head { flex-wrap: wrap; gap: var(--sanad-gap-sm); }
+	.inv .panel__head > .btn .kbd, .inv-tools .kbd, .inv-foot { display: none; }
+	.inv-acts #retBtn { flex: 1 0 auto; min-inline-size: 0; }
+	.inv-head .panel__title, .inv-head h2 { overflow-wrap: normal; }
+	.inv-detail .inv-head h2 { font-size: var(--sanad-fs-md); }
+	/* الإعدادات: قائمة طرق الدفع تحت عنوانها */
+	.st-row:has(.st-order) { grid-template-columns: minmax(0, 1fr); }
+	/* المزامنة: وقت الإرسال يختفي (الحالة تكفي) */
+	.sy-tr { grid-template-columns: max-content 48px minmax(0, 1fr) 64px 92px 112px; column-gap: var(--sanad-gap-sm); }
+	.sy-tr > :nth-child(3) { display: none; }
+	.sy-tr > :nth-child(4) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	/* الوردية */
+	.shift .shift-mt__eh .shift-mt__lock, .shift-acts .kbd { display: none; }
+}
+
+/* الوردية عمودان في عرض ضيق: الافتتاح داخل في المتوقع، فيُخفى عموده ليتسع الفرق */
+@media (min-width: 601px) and (max-width: 800px) {
+	.shift .shift-mt:not(.shift-mt--open) .shift-mt__r { grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 1fr); column-gap: var(--sanad-gap-sm); }
+	.shift .shift-mt:not(.shift-mt--open) .shift-mt__r > :nth-child(2) { display: none; }
+}
+
+@media (max-width: 600px) {
+	.inv { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+	.shift { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; overflow-y: auto; }
+	.shift > * { max-block-size: none; }
+	.st { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+	/* المزامنة: بطاقة بسطرين — الرقم والمبلغ، ثم العميل والحالة أو الإجراء */
+	.sy-th { display: none; }
+	.sy-tr { grid-template-columns: minmax(0, 1fr) auto auto; padding-block: var(--sanad-gap-sm); }
+	.sy-tr > :nth-child(1) { grid-area: 1 / 1; }
+	.sy-tr > :nth-child(2) { display: none; }
+	.sy-tr > :nth-child(4) { grid-area: 2 / 1; }
+	.sy-tr > :nth-child(5) { grid-area: 1 / 2 / 2 / 4; }
+	.sy-tr > :nth-child(6) { grid-area: 2 / 2; }
+	.sy-tr > :nth-child(7) { grid-area: 2 / 3; }
+	.py-foot .py-net { display: none; }
+	/* تم البيع ومعلومات الصنف: فوق بعض بدل عمودين */
+	.done { grid-template-columns: minmax(0, 1fr); min-block-size: 0; }
+	.done__l, .done__r { padding: var(--sanad-gap-xl); }
+	.done__l .done__ok { margin-block-end: 0; }
+	.info { grid-template-columns: minmax(0, 1fr); gap: var(--sanad-gap-md); }
+	.info__pic { inline-size: 120px; justify-self: center; }
+	/* رقم مرجع البطاقة في سطر كامل تحت المبلغ */
+	.pl { grid-template-columns: minmax(0, 1fr) 180px var(--sanad-ctl-h); }
+	.pl__m { grid-area: 1 / 1; }
+	.pl__amt { grid-area: 1 / 2; }
+	.pl__x { grid-area: 1 / 3; }
+	.pl__ref, .pl__src { grid-area: 2 / 1 / 3 / -1; }
+	.pl__ref--none { display: none; }
+	.py-done { margin-inline-start: auto; }
+}

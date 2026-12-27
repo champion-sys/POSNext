@@ -1,207 +1,149 @@
 <template>
-	<Dialog v-model="isOpen" :options="{ title: dialogTitle, size: 'md' }">
-		<template #body-content>
-			<div class="py-4">
-				<div v-if="item" class="mb-4">
-					<div class="flex items-center gap-3 mb-3">
-						<div class="w-12 h-12 bg-gray-100 rounded flex items-center justify-center overflow-hidden flex-shrink-0">
-							<img v-if="item.image" :src="item.image" loading="lazy" :alt="item.item_name" class="w-full h-full object-cover" />
-							<svg v-else class="h-6 w-6 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
-							</svg>
-						</div>
-						<div class="flex-1">
-							<h3 class="text-sm font-semibold text-gray-900">{{ item.item_name }}</h3>
-							<p class="text-xs text-gray-500">{{ item.item_code }}</p>
-						</div>
-					</div>
-					<p class="text-xs text-gray-600 mb-3 text-start">{{ dialogDescription }}</p>
+	<WaDialog v-model="isOpen" raw class="pick" :aria-label="dialogTitle">
+			<header class="ln2-head">
+				<span class="ln2-pic">
+					<img v-if="item?.image" :src="item.image" alt="" />
+					<WaIcon v-else name="image" size="lg" />
+				</span>
+				<span class="ln2-t">
+					<h2 class="dlg__title">{{ item?.item_name }}</h2>
+					<span>{{ dialogTitle }}</span>
+				</span>
+				<button type="button" class="btn btn--ghost btn--icon" :aria-label="__('Close')" @click="cancel">
+					<WaIcon name="x" />
+				</button>
+			</header>
+
+			<div class="dlg__body">
+				<div v-if="loading" class="pick__none" role="status">
+					<WaIcon name="sync" size="lg" class="is-spin" /><span>{{ __('Loading options...') }}</span>
 				</div>
 
-				<!-- Loading State -->
-				<div v-if="loading" class="flex items-center justify-center py-8">
-					<div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-					<p class="ms-3 text-sm text-gray-500">{{ __('Loading options...') }}</p>
+				<!-- Variants with one attribute (or none): one tap adds -->
+				<div v-else-if="mode === 'variant' && options.length > 0 && isSimpleVariant" class="pick__rows">
+					<button
+						v-for="option in options"
+						:key="option.item_code"
+						type="button"
+						class="pick__row"
+						:class="{ 'is-on': selectedOption === option, 'is-muted': stockOf(option) <= 0 }"
+						@click="chooseNow(option)"
+					>
+						<span v-if="option.data?.image" class="pick__pic"><img :src="option.data.image" alt="" loading="lazy" /></span>
+						<span class="pick__t">
+							<b>{{ Object.values(option.attributes).join(' / ') || option.label }}</b>
+							<small>{{ option.description }}</small>
+						</span>
+						<span class="pick__e">
+							<b class="num">{{ formatCurrency(option.rate || 0) }}</b>
+							<small :class="{ 't-dg': stockOf(option) <= 0 }">{{ __('Stock: {0}', [stockOf(option)]) }}</small>
+						</span>
+					</button>
 				</div>
 
-				<!-- Variant Options with Attribute Selection -->
-				<div v-else-if="mode === 'variant' && options.length > 0" class="flex flex-col gap-4">
-					<!-- Display item image and info - show variant image when selected, otherwise template image -->
-					<div class="flex items-center justify-center mb-4">
-						<img
-							v-if="matchedVariant?.data?.image || item?.image"
-							:src="matchedVariant?.data?.image || item.image"
-							loading="lazy"
-							:alt="matchedVariant?.label || item.item_name"
-							class="w-32 h-32 object-contain rounded-lg transition-opacity duration-300"
-						/>
-					</div>
-
-					<!-- Group variants by attributes -->
-					<div v-for="(values, attrName) in variantAttributesMap" :key="attrName" class="flex flex-col gap-2">
-						<label class="text-sm font-semibold text-gray-900 text-start block">{{ attrName }}</label>
-						<div class="flex flex-wrap gap-2">
+				<!-- Variants with several attributes: choose each, then add -->
+				<template v-else-if="mode === 'variant' && options.length > 0">
+					<img
+						v-if="matchedVariant?.data?.image"
+						:src="matchedVariant.data.image"
+						:alt="matchedVariant.label"
+						class="pick__big"
+					/>
+					<div v-for="(values, attrName) in variantAttributesMap" :key="attrName" class="pick__f">
+						<span class="pick__l">{{ attrName }}</span>
+						<div class="pick__opts" role="group" :aria-label="attrName">
 							<button
 								v-for="value in values"
 								:key="value"
+								type="button"
+								class="chip"
+								:class="{ 'is-on': selectedAttributes[attrName] === value, 'is-none': !isValueAvailable(attrName, value) }"
+								:aria-pressed="selectedAttributes[attrName] === value"
 								@click="selectAttribute(attrName, value)"
-								:class="[
-									'px-4 py-2 rounded-lg border-2 text-sm font-medium transition-all',
-									selectedAttributes[attrName] === value
-										? 'border-blue-500 bg-blue-500 text-white'
-										: 'border-gray-300 bg-white text-gray-700 hover:border-blue-300'
-								]"
 							>
 								{{ value }}
 							</button>
 						</div>
 					</div>
-
-					<!-- Show selected variant info -->
-					<div v-if="matchedVariant" class="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg">
-						<div class="flex items-center justify-between">
-							<div>
-								<p class="text-sm font-semibold text-gray-900">{{ matchedVariant.label }}</p>
-								<p class="text-xs text-gray-500">{{ matchedVariant.description }}</p>
-							</div>
-							<div class="text-end">
-								<p class="text-sm font-bold text-blue-600">{{ formatCurrency(matchedVariant.rate || 0) }}</p>
-								<p class="text-xs" :class="(matchedVariant.stock ?? matchedVariant.data?.actual_qty ?? 0) > 0 ? 'text-green-600' : 'text-red-600'">
-									 {{ __('Stock: {0}', [(matchedVariant.stock ?? matchedVariant.data?.actual_qty ?? 0)]) }}
-								</p>
-							</div>
-						</div>
+					<div v-if="matchedVariant" class="pick__row pick__still">
+						<span class="pick__t"><b>{{ matchedVariant.label }}</b><small>{{ matchedVariant.description }}</small></span>
+						<span class="pick__e">
+							<b class="num">{{ formatCurrency(matchedVariant.rate || 0) }}</b>
+							<small :class="{ 't-dg': stockOf(matchedVariant) <= 0 }">{{ __('Stock: {0}', [stockOf(matchedVariant)]) }}</small>
+						</span>
 					</div>
+					<p v-else-if="allAttributesSelected" class="pick__warn" role="status">
+						<WaIcon name="warn" />{{ __('This combination is not available') }}
+					</p>
+				</template>
 
-					<!-- Warning if combination not found -->
-					<div v-else-if="allAttributesSelected" class="mt-4 p-3 bg-orange-50 border border-orange-200 rounded-lg">
-						<p class="text-xs text-orange-700">{{ __('This combination is not available') }}</p>
-					</div>
-				</div>
-
-				<!-- UOM Options (Fast Cashier UI) -->
-				<div v-else-if="mode === 'uom' && options.length > 0" class="flex flex-col gap-4">
-					<!-- UOM Selection Buttons -->
-					<div>
-						<label class="block text-sm font-medium text-gray-700 mb-2 text-start">{{ __('Unit of Measure') }}</label>
-						<div class="grid gap-2" :class="options.length <= 2 ? 'grid-cols-2' : 'grid-cols-3'">
-							<button
-								v-for="(option, index) in options"
-								:key="index"
-								@click="selectOption(option)"
-								:class="[
-									'px-4 py-3 rounded-xl font-bold text-base transition-all touch-manipulation flex flex-col items-center justify-center min-h-[60px]',
-									selectedOption === option
-										? 'bg-blue-600 text-white shadow-lg ring-2 ring-blue-300'
-										: 'bg-gray-100 text-gray-700 hover:bg-gray-200 active:bg-gray-300'
-								]"
-							>
-								<span>{{ option.label }}</span>
-								<span :class="['text-xs mt-0.5', selectedOption === option ? 'text-blue-100' : 'text-gray-500']">
-									{{ formatCurrency(option.rate || 0) }}
-								</span>
-							</button>
-						</div>
-					</div>
-
-					<!-- Quantity Control -->
-					<div>
-						<label class="block text-sm font-medium text-gray-700 mb-2 text-start">{{ __('Quantity') }}</label>
-						<div class="w-full h-10 border border-gray-300 rounded-lg bg-white flex items-center overflow-hidden">
-							<button
-								type="button"
-								@click="decrementQuantity"
-								class="w-[40px] h-[40px] min-w-[40px] bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-bold text-lg transition-colors flex items-center justify-center border-e border-gray-300 touch-manipulation"
-								style="flex: 0 0 40px;"
-							>
-								−
-							</button>
-							<div class="flex-1 h-full flex items-center justify-center px-3">
+				<!-- Units: quantity first, then one tap on the unit adds -->
+				<template v-else-if="mode === 'uom' && options.length > 0">
+					<div class="pick__f">
+						<label class="pick__l" for="pick-qty">{{ __('Quantity') }}</label>
+						<div class="pick__qty">
+							<span class="step--light ln2-step">
+								<button type="button" :aria-label="__('Decrease quantity')" @click="decrementQuantity"><WaIcon name="minus" /></button>
 								<input
+									id="pick-qty"
 									ref="quantityInput"
 									v-model.number="quantity"
 									type="number"
 									min="1"
 									step="1"
 									inputmode="numeric"
-									class="w-full text-center border-0 text-sm font-semibold focus:outline-none focus:ring-0 bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
 									@blur="validateQuantity"
-									@keydown.enter="confirm"
+									@keydown.enter.prevent="confirm"
+									@keydown.down.prevent="moveUnit(1)"
+									@keydown.up.prevent="moveUnit(-1)"
 								/>
-							</div>
+								<button type="button" :aria-label="__('Increase quantity')" @click="incrementQuantity"><WaIcon name="plus2" /></button>
+							</span>
+							<span class="pick__quick">
+								<button
+									v-for="qty in [1, 5, 10, 20]"
+									:key="qty"
+									type="button"
+									class="btn num"
+									:class="{ 'is-on': quantity === qty }"
+									@click="quantity = qty"
+								>{{ qty }}</button>
+							</span>
+						</div>
+					</div>
+					<div class="pick__f">
+						<span class="pick__l">{{ __('Tap the unit to add it') }}</span>
+						<div class="pick__rows">
 							<button
+								v-for="(option, index) in options"
+								:key="index"
 								type="button"
-								@click="incrementQuantity"
-								class="w-[40px] h-[40px] min-w-[40px] bg-gray-100 hover:bg-gray-200 active:bg-gray-300 text-gray-700 font-bold text-lg transition-colors flex items-center justify-center border-s border-gray-300 touch-manipulation"
-								style="flex: 0 0 40px;"
+								class="pick__row"
+								:class="{ 'is-on': selectedOption === option }"
+								@click="chooseNow(option)"
 							>
-								+
-							</button>
-						</div>
-
-						<!-- Quick Quantity Buttons -->
-						<div class="flex gap-2 mt-3">
-							<button
-								v-for="qty in [1, 5, 10, 20]"
-								:key="qty"
-								@click="quantity = qty"
-								:class="[
-									'flex-1 py-3 rounded-xl text-sm font-bold transition-all touch-manipulation',
-									quantity === qty
-										? 'bg-blue-600 text-white shadow-md'
-										: 'bg-gray-100 text-gray-600 hover:bg-gray-200 active:bg-gray-300'
-								]"
-							>
-								{{ qty }}
+								<span class="pick__t">
+									<b>{{ option.label }}</b>
+									<small v-if="option.conversion_factor !== 1">{{ option.description }}</small>
+								</span>
+								<span class="pick__e"><b class="num">{{ formatCurrency(option.rate || 0) }}</b></span>
 							</button>
 						</div>
 					</div>
+					<p v-if="stockWarning" class="pick__warn" role="status"><WaIcon name="warn" />{{ stockWarning }}</p>
+				</template>
 
-					<!-- Price Summary -->
-					<div class="bg-blue-50 rounded-xl p-4 flex items-center justify-between">
-						<div>
-							<p class="text-sm text-gray-600">{{ __('Total') }}</p>
-							<p class="text-xs text-gray-500">{{ quantity }} × {{ formatCurrency(selectedOption?.rate || options[0]?.rate || 0) }}</p>
-						</div>
-						<p class="text-2xl font-bold text-blue-600">
-							{{ formatCurrency((selectedOption?.rate || options[0]?.rate || 0) * quantity) }}
-						</p>
-					</div>
-
-					<!-- Stock Warning -->
-					<p v-if="stockWarning" class="text-xs text-orange-600 flex items-center justify-center gap-1 bg-orange-50 rounded-lg p-2">
-						<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
-						</svg>
-						{{ stockWarning }}
-					</p>
-				</div>
-
-				<!-- No Options -->
-				<div v-else class="text-center py-8">
-					<div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-orange-100 mb-3">
-						<svg class="h-6 w-6 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-							<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
-						</svg>
-					</div>
-					<p class="text-sm font-medium text-gray-900">
-						{{ mode === 'variant'
-							? __('No Variants Available')
-							: __('No Options Available')
-						}}
-					</p>
-					<p v-if="mode === 'variant'" class="text-xs text-gray-500 mt-2">
-						<TranslatedHTML 
+				<!-- Nothing to choose from -->
+				<div v-else class="pick__none">
+					<WaIcon name="warn" size="lg" />
+					<b>{{ mode === 'variant' ? __('No Variants Available') : __('No Options Available') }}</b>
+					<template v-if="mode === 'variant'">
+						<TranslatedHTML
 							:inner="__('This item template &lt;strong&gt;{0}&lt;strong&gt; has no variants created yet.', [item?.item_name])"
 						/>
-					</p>
-					<p v-else class="text-xs text-gray-500 mt-2">
-						{{ __('No additional units of measurement configured for this item.') }}
-					</p>
-					<div v-if="mode === 'variant'" class="mt-4">
-						<p class="text-xs text-gray-600 mb-2">{{ __('To create variants:') }}</p>
-						<ol class="text-xs text-gray-600 text-start max-w-xs mx-auto flex flex-col gap-1">
-							<TranslatedHTML 
+						<span>{{ __('To create variants:') }}</span>
+						<ol>
+							<TranslatedHTML
 								:tag="'li'"
 								:inner="__('1. Go to &lt;strong&gt;Item Master&lt;strong&gt; → &lt;strong&gt;{0}&lt;strong&gt;', [item?.item_code])"
 							/>
@@ -215,29 +157,36 @@
 								:inner="__('4. Click &lt;strong&gt;&quot;Create&quot;&lt;strong&gt;')"
 							/>
 						</ol>
-					</div>
+					</template>
+					<span v-else>{{ __('No additional units of measurement configured for this item.') }}</span>
 				</div>
 			</div>
-		</template>
 
-		<template #actions>
-			<div class="flex gap-2 w-full">
-				<Button class="flex-1" variant="subtle" @click="cancel">
-					{{ __('Cancel') }}
-				</Button>
-				<Button class="flex-1" variant="solid" theme="blue" @click="confirm" :disabled="!selectedOption">
-					{{ confirmButtonText }}
-				</Button>
-			</div>
-		</template>
-	</Dialog>
+			<footer class="dlg__foot">
+				<button type="button" class="btn" @click="cancel">{{ __('Cancel') }}</button>
+				<button
+					v-if="options.length > 0 && !(mode === 'variant' && isSimpleVariant)"
+					type="button"
+					class="btn btn--pri"
+					:disabled="!selectedOption"
+					@click="confirm"
+				>
+					{{ __('Add') }}
+					<template v-if="mode === 'uom' && selectedOption">
+						<span class="num">{{ quantity || 1 }}</span> {{ selectedOption.label }} ·
+						<span class="num">{{ formatCurrency((selectedOption.rate || 0) * (quantity || 1)) }}</span>
+					</template>
+				</button>
+			</footer>
+	</WaDialog>
 </template>
 
 <script setup>
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency"
-import { Button, Dialog } from "frappe-ui"
 import { createResource } from "frappe-ui"
-import { computed, nextTick, ref, watch } from "vue"
+import { computed, nextTick, onUnmounted, ref, watch } from "vue"
+import WaDialog from "@/components/common/WaDialog.vue"
+import WaIcon from "@/components/common/WaIcon.vue"
 import TranslatedHTML from "../common/TranslatedHTML.vue"
 import { offlineState } from "@/utils/offline/offlineState"
 import { getCachedVariants, cacheItems } from "@/utils/offline/items"
@@ -275,16 +224,6 @@ const dialogTitle = computed(() => {
 	return props.mode === "variant"
 		? __("Select Item Variant")
 		: __("Select Unit of Measure")
-})
-
-const dialogDescription = computed(() => {
-	return props.mode === "variant"
-		? __("Choose a variant of this item:")
-		: __("Select the unit of measure for this item:")
-})
-
-const confirmButtonText = computed(() => {
-	return props.mode === "variant" ? __("Add to Cart") : __("Add to Cart")
 })
 
 // Computed: Stock warning when quantity exceeds available stock
@@ -346,6 +285,24 @@ const variantAttributesMap = computed(() => {
 
 	return result
 })
+
+// One attribute (size only, colour only): a plain list, one tap adds
+const isSimpleVariant = computed(() => Object.keys(variantAttributesMap.value).length <= 1)
+
+function stockOf(option) {
+	return option.stock ?? option.data?.actual_qty ?? 0
+}
+
+// Dims a value no variant has together with the other chosen values
+function isValueAvailable(attributeName, value) {
+	return options.value.some(
+		(option) =>
+			option.attributes[attributeName] === value &&
+			Object.entries(selectedAttributes.value).every(
+				([key, chosen]) => key === attributeName || option.attributes[key] === chosen,
+			),
+	)
+}
 
 // Computed: Check if all attributes are selected
 const allAttributesSelected = computed(() => {
@@ -435,7 +392,12 @@ watch(
 		}
 		if (isOpen && props.mode === "uom") {
 			nextTick(() => {
-				setTimeout(() => { quantityInput.value?.focus(); quantityInput.value?.select() }, 100)
+				setTimeout(() => {
+					// On touch screens this would raise the keyboard over the units
+					if (window.matchMedia("(pointer: coarse)").matches) return
+					quantityInput.value?.focus()
+					quantityInput.value?.select()
+				}, 100)
 			})
 		}
 	},
@@ -452,6 +414,8 @@ watch([() => props.mode, () => props.item], ([, newItem]) => {
  * Load options based on mode (variant or UOM)
  */
 async function loadOptions() {
+	clearTimeout(sentTimer)
+	sentTimer = null
 	selectedOption.value = null
 	quantity.value = props.item.resolved_qty || 1
 	selectedAttributes.value = {} // Reset attribute selection
@@ -550,12 +514,24 @@ function selectAttribute(attributeName, value) {
 	selectedAttributes.value = { ...selectedAttributes.value }
 }
 
-function selectOption(option) {
-	selectedOption.value = option
+function moveUnit(step) {
+	const at = options.value.indexOf(selectedOption.value) + step
+	if (options.value[at]) selectedOption.value = options.value[at]
 }
 
+function chooseNow(option) {
+	selectedOption.value = option
+	confirm()
+}
+
+// The parent may need a moment (price of the unit): a second tap must not add twice
+let sentTimer = null
+onUnmounted(() => clearTimeout(sentTimer))
+
 function confirm() {
-	if (selectedOption.value) {
+	if (selectedOption.value && !sentTimer) {
+		sentTimer = setTimeout(() => (sentTimer = null), 600)
+		if (props.mode === "uom") validateQuantity()
 		// Emit first, let parent decide if dialog should close
 		// Parent can keep dialog open by switching mode (variant → UOM)
 		const option = { ...selectedOption.value }

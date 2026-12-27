@@ -1,87 +1,39 @@
 <template>
-	<Dialog v-model="show" :options="{ title: __('Change Password'), size: 'md' }">
-		<template #body-content>
-			<form @submit.prevent="submitPasswordChange" class="flex flex-col gap-4">
-				<!-- Old Password -->
-				<div class="flex flex-col gap-1.5">
-					<label for="old-password" class="text-xs font-semibold uppercase tracking-wider text-gray-700">
-						{{ __('Current Password') }}
-					</label>
-					<input
-						id="old-password"
-						v-model="oldPassword"
-						type="password"
-						required
-						autocomplete="current-password"
-						class="w-full border border-gray-300 rounded-none px-3 py-2.5 focus:outline-none focus:border-black text-sm"
-						:placeholder="__('Enter current password')"
-					/>
-				</div>
-
-				<!-- New Password -->
-				<div class="flex flex-col gap-1.5">
-					<label for="new-password" class="text-xs font-semibold uppercase tracking-wider text-gray-700">
-						{{ __('New Password') }}
-					</label>
-					<input
-						id="new-password"
-						v-model="newPassword"
-						type="password"
-						required
-						autocomplete="new-password"
-						class="w-full border border-gray-300 rounded-none px-3 py-2.5 focus:outline-none focus:border-black text-sm"
-						:placeholder="__('Enter new password (min. 6 chars)')"
-					/>
-				</div>
-
-				<!-- Confirm New Password -->
-				<div class="flex flex-col gap-1.5">
-					<label for="confirm-password" class="text-xs font-semibold uppercase tracking-wider text-gray-700">
-						{{ __('Confirm New Password') }}
-					</label>
-					<input
-						id="confirm-password"
-						v-model="confirmPassword"
-						type="password"
-						required
-						autocomplete="new-password"
-						class="w-full border border-gray-300 rounded-none px-3 py-2.5 focus:outline-none focus:border-black text-sm"
-						:placeholder="__('Confirm new password')"
-					/>
-				</div>
-
-				<!-- Server Error -->
-				<div v-if="errorMsg" class="text-xs font-medium text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-none mt-1">
-					{{ errorMsg }}
-				</div>
-			</form>
-		</template>
-		<template #actions>
-			<div class="flex justify-end gap-2 w-full">
-				<Button
-					variant="subtle"
-					@click="show = false"
-					:disabled="loading"
-					class="px-2 py-1"
-				>
-					{{ __('Cancel') }}
-				</Button>
-				<Button
-					variant="solid"
-					@click="submitPasswordChange"
-					:loading="loading"
-					class="px-2 py-1"
-				>
-					{{ __('Change Password') }}
-				</Button>
-			</div>
-		</template>
-	</Dialog>
+	<WaDialog v-model="show" raw as="form" class="sd-confirm" :title="__('Change Password')" novalidate @submit.prevent="submitPasswordChange">
+		<div class="dlg__body fld-list">
+			<label class="fld" for="old-password">
+				<span>{{ __("Current Password") }}</span>
+				<span class="field">
+					<input id="old-password" v-model="oldPassword" type="password" required autocomplete="current-password" data-autofocus :placeholder="__('Enter current password')" />
+				</span>
+			</label>
+			<label class="fld" for="new-password">
+				<span>{{ __("New Password") }}</span>
+				<span class="field">
+					<input id="new-password" v-model="newPassword" type="password" required autocomplete="new-password" :placeholder="__('Enter new password (min. 6 chars)')" />
+				</span>
+			</label>
+			<label class="fld" for="confirm-password">
+				<span>{{ __("Confirm New Password") }}</span>
+				<span class="field">
+					<input id="confirm-password" v-model="confirmPassword" type="password" required autocomplete="new-password" :placeholder="__('Confirm new password')" />
+				</span>
+			</label>
+			<p v-if="errorMsg" class="fld-err" role="alert">{{ errorMsg }}</p>
+		</div>
+		<footer class="dlg__foot">
+			<button type="button" class="btn ask__push" :disabled="loading" @click="show = false">{{ __("Cancel") }}</button>
+			<button type="submit" class="btn btn--pri" :disabled="loading">
+				{{ loading ? __("Saving...") : __("Change Password") }}
+			</button>
+		</footer>
+	</WaDialog>
 </template>
 
 <script setup>
-import { Button, Dialog, createResource } from "frappe-ui"
+import { createResource } from "frappe-ui"
 import { computed, ref, watch } from "vue"
+import WaDialog from "@/components/common/WaDialog.vue"
 import { useToast } from "@/composables/useToast"
 import { parseError } from "@/utils/errorHandler"
 

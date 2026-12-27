@@ -1,22 +1,21 @@
 <template>
-	<div class="flex items-start gap-2.5 p-2 rounded hover:bg-gray-50 transition-colors">
-		<div class="flex items-center h-5">
-			<input
-				:id="fieldId"
-				type="checkbox"
-				:checked="modelValue"
-				@change="$emit('update:modelValue', $event.target.checked ? 1 : 0)"
-				class="w-4 h-4 text-blue-600 bg-white border-gray-300 rounded focus:ring-blue-500 focus:ring-1 cursor-pointer"
-			/>
-		</div>
-		<div class="flex-1 min-w-0">
-			<label :for="fieldId" class="block text-sm font-medium text-gray-900 cursor-pointer">
-				{{ label }}
-			</label>
-			<p v-if="description" class="text-xs text-gray-500 mt-0.5 leading-tight">
-				{{ description }}
-			</p>
-		</div>
+	<div class="st-row desk-row">
+		<label class="st-row__t" :for="fieldId">
+			<b>{{ label }}</b>
+			<small v-if="description" :id="`${fieldId}-d`">{{ description }}</small>
+		</label>
+		<button
+			:id="fieldId"
+			type="button"
+			class="st-sw"
+			role="switch"
+			:aria-checked="Boolean(modelValue)"
+			:aria-label="label"
+			:aria-describedby="description ? `${fieldId}-d` : undefined"
+			@click="$emit('update:modelValue', modelValue ? 0 : 1)"
+		>
+			<i></i>
+		</button>
 	</div>
 </template>
 

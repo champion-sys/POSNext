@@ -1,3 +1,4 @@
+import { parseError } from "@/utils/errorHandler"
 import { call } from "@/utils/apiWrapper"
 import { logger } from "@/utils/logger"
 import { CoalescingMutex } from "@/utils/mutex"
@@ -258,11 +259,11 @@ const markInvoiceSynced = async (id, serverInvoice, offlineId) => {
  */
 const handleSyncFailure = async (invoice, errorMessage) => {
 	const newRetryCount = (invoice.retry_count || 0) + 1
-	const updates = { retry_count: newRetryCount }
+	// The reason is shown in the sync centre from the first failure
+	const updates = { retry_count: newRetryCount, error: errorMessage }
 
 	if (newRetryCount >= SYNC_CONFIG.MAX_RETRY_COUNT) {
 		updates.sync_failed = true
-		updates.error = errorMessage
 	}
 
 	await db.invoice_queue.update(invoice.id, updates)
@@ -424,7 +425,7 @@ export const syncOfflineInvoices = async () => {
 					error,
 				})
 
-				await handleSyncFailure(invoice, error.message)
+				await handleSyncFailure(invoice, parseError(error).message || error.message)
 				result.failed++
 			}
 		}
