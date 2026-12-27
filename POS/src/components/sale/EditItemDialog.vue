@@ -557,10 +557,11 @@ function calculateDiscount() {
 		}
 		calculatedDiscount.value = roundCurrency((calculatedSubtotal.value * discountValue.value) / 100)
 	} else {
-		if (discountValue.value > calculatedSubtotal.value) {
-			discountValue.value = roundCurrency(calculatedSubtotal.value)
-		}
-		calculatedDiscount.value = roundCurrency(discountValue.value)
+		// Cap what is applied, not the typed value: while the price is being retyped
+		// the subtotal is briefly tiny, and a 50 discount must stay 50
+		calculatedDiscount.value = roundCurrency(
+			Math.min(discountValue.value || 0, calculatedSubtotal.value)
+		)
 	}
 	calculatedTotal.value = roundCurrency(calculatedSubtotal.value - calculatedDiscount.value)
 }
@@ -621,7 +622,7 @@ function updateItem() {
 		discount_percentage:
 			discountType.value === "percentage" ? discountValue.value : 0,
 		discount_amount:
-			discountType.value === "amount" ? discountValue.value : 0,
+			discountType.value === "amount" ? calculatedDiscount.value : 0,
 		is_rate_manually_edited: isRateManuallyEdited ? 1 : 0,
 		original_rate: isRateManuallyEdited ? originalPriceListRate.value : null,
 	}
